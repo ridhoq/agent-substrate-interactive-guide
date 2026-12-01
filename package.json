@@ -1,0 +1,13 @@
+{
+  "name": "agent-substrate-interactive-guide",
+  "private": true,
+  "description": "Smoke test for the static pages in docs/. The site itself needs no build.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "node test/smoke.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  }
+}
