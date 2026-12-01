@@ -111,3 +111,26 @@ footer p { margin: 4px 0; }
   .msg .side { padding: 6px 4px; }
   .lane { font-size: 10px; padding: 6px 2px; }
 }
+
+/* sequence diagrams (drawSequence in site.js) */
+.seqwrap { overflow-x: auto; margin: 4px 0 12px; max-width: 1100px; }
+.seqwrap svg.seq { display: block; width: 100%; min-width: 760px; height: auto; }
+svg.seq text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12.5px; text-anchor: middle; fill: var(--muted); }
+svg.seq text.lane { fill: var(--text); font-weight: 600; font-size: 13px; }
+svg.seq text.lanesub { font-size: 11px; }
+svg.seq .lanebox { fill: var(--panel2); stroke: var(--line); }
+svg.seq .life { stroke: var(--line); stroke-dasharray: 4 4; }
+svg.seq .msg { cursor: pointer; }
+svg.seq .msg .hit { fill: transparent; }
+svg.seq .msg:hover .hit { fill: rgba(74, 163, 255, .08); }
+svg.seq .msg line { stroke: #7d8fa3; stroke-width: 1.6; }
+svg.seq .msg.alt line { stroke: var(--open); stroke-dasharray: 6 4; }
+svg.seq .msg.alt text { fill: #c4a8f7; }
+svg.seq .msg.cur line { stroke: var(--hl); stroke-width: 2.6; }
+svg.seq .msg.cur text { fill: var(--hl); font-weight: 600; }
+svg.seq .msg .num { font-weight: 700; }
+svg.seq .head { fill: #7d8fa3; } svg.seq .head-alt { fill: var(--open); } svg.seq .head-cur { fill: var(--hl); }
+.legend .alt-swatch { display: inline-block; width: 22px; border-top: 2px dashed var(--open); vertical-align: middle; margin-right: 4px; }
+.steps li .tag { display: inline-block; font-size: 11px; font-weight: 600; color: #c4a8f7; border: 1px solid var(--open); border-radius: 10px; padding: 0 7px; margin-right: 6px; }
+.narrow-only { display: none; }
+@media (max-width: 760px) { .narrow-only { display: block; font-size: 12.5px; margin: 0 0 4px; } }

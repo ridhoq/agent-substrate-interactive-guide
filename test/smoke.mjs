@@ -105,12 +105,13 @@ async function checkPage(page) {
       for (let k = 1; k < total; k++) {
         click(next);
         check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: after next: ${info.textContent}`);
-        check(doc.querySelectorAll(".steps li.cur, .msg.cur").length === 1, `${label}: not exactly one current step`);
+        check(doc.querySelectorAll(".steps li.cur, .seqgrid .msg.cur").length === 1, `${label}: not exactly one current step`);
+        if (doc.querySelector("svg.seq")) check(doc.querySelectorAll("svg.seq .msg.cur").length === 1, `${label}: not exactly one current arrow`);
       }
       check(next.disabled, `${label}: next enabled at end`);
       for (let k = 1; k < total; k++) click(prev);
       check(info.textContent.includes(`step 1 of ${total}`), `${label}: did not return to step 1`);
-      const items = () => doc.querySelectorAll(".steps li, .msg");
+      const items = () => doc.querySelectorAll(".steps li, .seqgrid .msg");
       let lit = 0;
       for (let k = 0; k < total; k++) {
         click(items()[k]);
@@ -119,6 +120,15 @@ async function checkPage(page) {
         checkLinks(page, doc);
       }
       if (doc.getElementById("minimap")) check(lit > 0, `${label}: no step lights a component`);
+      // Clicking an arrow in a sequence diagram selects its step.
+      const arrows = () => doc.querySelectorAll("svg.seq .msg");
+      if (arrows().length) {
+        check(arrows().length === total, `${label}: ${arrows().length} arrows for ${total} steps`);
+        for (let k = 0; k < total; k++) {
+          click(arrows()[k]);
+          check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: click on arrow ${k + 1}`);
+        }
+      }
     }
   }
 
