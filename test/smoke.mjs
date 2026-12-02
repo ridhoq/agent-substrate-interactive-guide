@@ -69,6 +69,10 @@ async function checkPage(page) {
     check(!/^(https?:)?\/\//.test(m[1]), `${page}: external resource ${m[1]}`);
   }
   check(html.includes('name="viewport"'), `${page}: no viewport meta`);
+  for (const rel of ["icon", "apple-touch-icon"]) {
+    const m = html.match(new RegExp(`<link rel="${rel}" href="([^"]+)"`));
+    check(m && existsSync(join(DOCS, m[1])), `${page}: missing or broken ${rel}`);
+  }
   check(html.includes("unofficial guide"), `${page}: no unofficial footer`);
   check(html.includes(`commit/${SHA}`), `${page}: no verified-against note`);
 
@@ -105,12 +109,14 @@ async function checkPage(page) {
       for (let k = 1; k < total; k++) {
         click(next);
         check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: after next: ${info.textContent}`);
-        check(doc.querySelectorAll(".steps li.cur, .msg.cur").length === 1, `${label}: not exactly one current step`);
+        if (doc.querySelector(".steps")) check(doc.querySelectorAll(".steps li.cur").length === 1, `${label}: not exactly one current step`);
+        if (doc.querySelector("svg.seq")) check(doc.querySelectorAll("svg.seq .msg.cur").length === 1, `${label}: not exactly one current arrow`);
       }
       check(next.disabled, `${label}: next enabled at end`);
       for (let k = 1; k < total; k++) click(prev);
       check(info.textContent.includes(`step 1 of ${total}`), `${label}: did not return to step 1`);
-      const items = () => doc.querySelectorAll(".steps li, .msg");
+      // Steps are list items, or only the diagram's arrows when a page has no list.
+      const items = () => doc.querySelector(".steps") ? doc.querySelectorAll(".steps li") : doc.querySelectorAll("svg.seq .msg");
       let lit = 0;
       for (let k = 0; k < total; k++) {
         click(items()[k]);
@@ -119,6 +125,15 @@ async function checkPage(page) {
         checkLinks(page, doc);
       }
       if (doc.getElementById("minimap")) check(lit > 0, `${label}: no step lights a component`);
+      // Clicking an arrow in a sequence diagram selects its step.
+      const arrows = () => doc.querySelectorAll("svg.seq .msg");
+      if (arrows().length) {
+        check(arrows().length === total, `${label}: ${arrows().length} arrows for ${total} steps`);
+        for (let k = 0; k < total; k++) {
+          click(arrows()[k]);
+          check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: click on arrow ${k + 1}`);
+        }
+      }
     }
   }
 

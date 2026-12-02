@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Inside a microVM worker · Agent Substrate interactive guide</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / 3</div>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / 4</div>
   <h1>Inside a microVM worker</h1>
   <p>A walkthrough of <code>cmd/ateworker-microvm</code> and the shared worker packages it uses: what each piece does, the order they run in for each lifecycle call, and how the actor's network is built.</p>
 </header>
@@ -45,28 +47,66 @@
 
 <section id="net">
   <h2>Per-actor network topologies</h2>
-  <p>Both workers build the actor's network with <code>actornet.SetupSandboxNetwork</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L78-L84'>internal/ateworker/actornet/sandbox.go:78-84</a>. The sandbox always has the address <code>169.254.17.2</code>, and its default gateway is <code>169.254.17.1</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/net.go#L29-L31'>internal/ateworker/actornet/net.go:29-31</a>. At the gateway, nftables redirect IPv4 TCP that leaves the actor's /30 to atunnel's egress listener <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L342-L362'>internal/ateworker/actornet/sandbox.go:342-362</a>. Traffic within the /30 passes, so DNS reaches atunnel's relay at the gateway. Other link-local destinations, and non-TCP IPv4 traffic leaving the /30, are rejected <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L303-L338'>internal/ateworker/actornet/sandbox.go:303-338</a>.</p>
+  <p>Both workers build the actor's network with <code>actornet.SetupSandboxNetwork</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L78-L84'>internal/ateworker/actornet/sandbox.go:78-84</a>. The sandbox always has the address <code>169.254.17.2</code>, and its default gateway is <code>169.254.17.1</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/net.go#L29-L31'>internal/ateworker/actornet/net.go:29-31</a>. See <a href="egress.html">How an actor reaches the network</a> for what happens next. At the gateway, nftables redirect IPv4 TCP that leaves the actor's /30 to atunnel's egress listener <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L342-L362'>internal/ateworker/actornet/sandbox.go:342-362</a>. Traffic within the /30 passes, so DNS reaches atunnel's relay at the gateway. Other link-local destinations, and non-TCP IPv4 traffic leaving the /30, are rejected <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L303-L338'>internal/ateworker/actornet/sandbox.go:303-338</a>.</p>
   <div class="row">
     <div class="grow">
 <h3>gVisor: <code>Veth: true</code>, two namespaces <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-gvisor/hosted.go#L114-L119'>cmd/ateworker-gvisor/hosted.go:114-119</a></h3>
-<pre>
- gateway netns                          actor netns (RuntimeNetNS)
-┌───────────────────────────┐  veth   ┌──────────────────────────────┐
-│ 169.254.17.1              │◀──────▶│ eth0 169.254.17.2             │
-│ atunnel ingress dialer ───┼────────┼─▶ runsc: gVisor's own network │
-│ DNS relay, nft redirect   │         │    stack claims every        │
-│ ──▶ atunnel egress        │         │    interface here            │
-└───────────────────────────┘         └──────────────────────────────┘
-</pre>
+<p class="muted narrow-only">Scroll the diagram sideways to see all of it.</p>
+<div class="figwrap"><svg class="fig" viewBox="0 0 900 290" style="min-width:640px" role="img" aria-labelledby="gv-title">
+  <title id="gv-title">gVisor uses two network namespaces joined by a veth pair. The gateway namespace holds 169.254.17.1, atunnel's ingress dialer, the DNS relay and the nftables egress redirect. The actor namespace holds eth0 at 169.254.17.2, which runsc's own network stack claims.</title>
+  <defs>
+    <marker id="gv-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="gv-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="box f-panel" x="20" y="24" width="360" height="246" rx="10"/>
+  <text class="t" x="40" y="48">gateway netns</text>
+  <rect class="box f-pod" x="40" y="74" width="210" height="40" rx="8"/><text class="t" x="145.0" y="99.0" text-anchor="middle">atunnel ingress dialer</text>
+  <rect class="box f-pod" x="40" y="124" width="210" height="40" rx="8"/><text class="t" x="145.0" y="149.0" text-anchor="middle">DNS relay</text>
+  <rect class="box f-pod" x="40" y="174" width="210" height="40" rx="8"/><text class="t" x="145.0" y="199.0" text-anchor="middle">nftables egress redirect</text>
+  <rect class="box f-chip" x="262" y="124" width="110" height="40" rx="8"/><text class="t" x="317.0" y="149.0" text-anchor="middle">169.254.17.1</text>
+  <rect class="box f-panel" x="520" y="24" width="360" height="246" rx="10"/>
+  <text class="t" x="540" y="48">actor netns</text>
+  <rect class="box f-chip" x="528" y="124" width="110" height="40" rx="8"/><text class="t" x="583.0" y="140.0" text-anchor="middle">eth0</text><text class="s" x="583.0" y="158.0" text-anchor="middle">169.254.17.2</text>
+  <rect class="box f-actor" x="660" y="74" width="200" height="180" rx="8"/><text class="t" x="760.0" y="140" text-anchor="middle">runsc sandbox</text>
+  <text class="s" x="760" y="162" text-anchor="middle">gVisor's own network stack</text>
+  <text class="s" x="760" y="178" text-anchor="middle">claims every interface here</text>
+  <line class="link" x1="372" y1="144" x2="528" y2="144"/>
+  <text class="e" x="450" y="136" text-anchor="middle">veth pair</text>
+  <line class="edge" x1="250" y1="94" x2="656" y2="94" marker-end="url(#gv-ah)"/>
+  <text class="s" x="450" y="70" text-anchor="middle">ingress dials</text>
+  <text class="s" x="450" y="85" text-anchor="middle">169.254.17.2</text>
+  <line class="edge" x1="656" y1="194" x2="254" y2="194" marker-end="url(#gv-ah)"/>
+  <text class="s" x="450" y="212" text-anchor="middle">outbound TCP,</text>
+  <text class="s" x="450" y="227" text-anchor="middle">redirected to atunnel</text>
+</svg></div>
 <h3>microVM: no veth, one namespace <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/hosted.go#L92-L97'>cmd/ateworker-microvm/hosted.go:92-97</a></h3>
-<pre>
- actor netns (RuntimeNetNS == GatewayNetNS)
-┌──────────────────────────────────────────────────────┐
-│ tap0_kata ◀── cloud-hypervisor virtio-net ──▶ guest  │
-│ 169.254.17.1 gateway, nft redirect, DNS relay,        │   the guest Linux kernel
-│ atunnel ingress dialer ──▶ 169.254.17.2 (guest eth0)  │   has its own TCP/IP stack
-└──────────────────────────────────────────────────────┘
-</pre>
+<p class="muted narrow-only">Scroll the diagram sideways to see all of it.</p>
+<div class="figwrap"><svg class="fig" viewBox="0 0 900 290" style="min-width:640px" role="img" aria-labelledby="mv-title">
+  <title id="mv-title">The microVM uses one network namespace. It holds atunnel's ingress dialer, the DNS relay, the nftables egress redirect and the tap device tap0_kata at 169.254.17.1. cloud-hypervisor connects the tap to the guest as a virtio-net device, and the guest kernel holds 169.254.17.2.</title>
+  <defs>
+    <marker id="mv-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="mv-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="box f-panel" x="20" y="24" width="520" height="246" rx="10"/>
+  <text class="t" x="40" y="48">actor netns</text>
+  <text class="s" x="132" y="48">also the gateway namespace</text>
+  <rect class="box f-pod" x="40" y="74" width="230" height="40" rx="8"/><text class="t" x="155.0" y="99.0" text-anchor="middle">atunnel ingress dialer</text>
+  <rect class="box f-pod" x="40" y="124" width="230" height="40" rx="8"/><text class="t" x="155.0" y="149.0" text-anchor="middle">DNS relay</text>
+  <rect class="box f-pod" x="40" y="174" width="230" height="40" rx="8"/><text class="t" x="155.0" y="199.0" text-anchor="middle">nftables egress redirect</text>
+  <rect class="box f-chip" x="380" y="114" width="140" height="60" rx="8"/><text class="t" x="450.0" y="140.0" text-anchor="middle">tap0_kata</text><text class="s" x="450.0" y="158.0" text-anchor="middle">169.254.17.1, gateway</text>
+  <rect class="box f-actor" x="620" y="24" width="260" height="246" rx="10"/>
+  <text class="t" x="750" y="48" text-anchor="middle">guest VM</text>
+  <text class="s" x="750" y="66" text-anchor="middle">run by cloud-hypervisor</text>
+  <rect class="box f-chip" x="640" y="114" width="130" height="60" rx="8"/><text class="t" x="705.0" y="140.0" text-anchor="middle">eth0</text><text class="s" x="705.0" y="158.0" text-anchor="middle">169.254.17.2</text>
+  <text class="s" x="750" y="230" text-anchor="middle">The guest Linux kernel has</text>
+  <text class="s" x="750" y="246" text-anchor="middle">its own TCP/IP stack.</text>
+  <line class="link" x1="520" y1="144" x2="640" y2="144"/>
+  <text class="e" x="580" y="136" text-anchor="middle">virtio-net</text>
+  <line class="edge" x1="270" y1="94" x2="616" y2="94" marker-end="url(#mv-ah)"/>
+  <text class="s" x="440" y="86" text-anchor="middle">ingress dials 169.254.17.2</text>
+  <line class="edge" x1="616" y1="204" x2="274" y2="204" marker-end="url(#mv-ah)"/>
+  <text class="s" x="440" y="222" text-anchor="middle">outbound TCP, redirected to atunnel</text>
+</svg></div>
 <p class="muted">The two-namespace shape exists because gVisor takes over every interface in its namespace. A TODO plans to move gVisor to the single-namespace shape once runsc can be given one interface <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L40-L56'>internal/ateworker/actornet/sandbox.go:40-56</a>.</p>
     </div>
     <aside class="detail">
