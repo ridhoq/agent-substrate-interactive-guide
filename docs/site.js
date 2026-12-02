@@ -45,21 +45,21 @@ function setupStepper({ count, render, prev, next, info, label }) {
 
 // Draws a sequence diagram into el as inline SVG. lanes is a list of
 // { id, label, sub }; msgs is a list of { from, to, label, alt }, top to
-// bottom. The message at index cur is highlighted, and clicking a message
-// calls pick(index).
-function drawSequence(el, { lanes, msgs, cur, pick, title }) {
-  const gap = 150, side = 80, top = 66, row = 42;
+// bottom. A message with from === to is a step inside one lane. The message
+// at index cur is highlighted, and clicking a message calls pick(index).
+function drawSequence(el, { lanes, msgs, cur, pick, title, gap = 150, minWidth = 760 }) {
+  const side = 80, top = 66, row = 42, boxW = Math.min(gap - 10, 150);
   const x = {};
   lanes.forEach((l, i) => { x[l.id] = side + i * gap; });
   const W = side * 2 + gap * (lanes.length - 1);
   const H = top + row * msgs.length + 10;
   const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  let s = `<svg class="seq" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title || "Sequence diagram")}">
+  let s = `<svg class="seq" viewBox="0 0 ${W} ${H}" style="min-width:${minWidth}px; max-width:${Math.round(W * 1.1)}px" role="img" aria-label="${esc(title || "Sequence diagram")}">
     <defs>${["head", "head-alt", "head-cur"].map(c =>
-      `<marker id="seq-${c}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="${c}" d="M0,0 L10,5 L0,10 z"/></marker>`).join("")}</defs>`;
+      `<marker id="seq-${c}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="${c}" d="M0,0 L10,5 L0,10 z"/></marker>`).join("")}</defs>`;
   for (const l of lanes) {
     s += `<line class="life" x1="${x[l.id]}" y1="50" x2="${x[l.id]}" y2="${H - 4}"/>
-      <rect class="lanebox" x="${x[l.id] - 66}" y="6" width="132" height="44" rx="6"/>
+      <rect class="lanebox" x="${x[l.id] - boxW / 2}" y="6" width="${boxW}" height="44" rx="6"/>
       <text class="lane" x="${x[l.id]}" y="${l.sub ? 24 : 32}">${esc(l.label)}</text>` +
       (l.sub ? `<text class="lanesub" x="${x[l.id]}" y="41">${esc(l.sub)}</text>` : "");
   }
@@ -67,6 +67,14 @@ function drawSequence(el, { lanes, msgs, cur, pick, title }) {
     const y = top + k * row + 22, x1 = x[m.from], x2 = x[m.to], dir = x2 > x1 ? 1 : -1;
     const cls = "msg" + (m.alt ? " alt" : "") + (k === cur ? " cur" : "");
     const head = k === cur ? "head-cur" : m.alt ? "head-alt" : "head";
+    if (x1 === x2) {
+      s += `<g class="${cls}" data-k="${k}">
+        <rect class="hit" x="${x1 - 8}" y="${y - 26}" width="${gap - 16}" height="${row}"/>
+        <path d="M${x1 + 3},${y - 12} h28 v14 h-25" fill="none" marker-end="url(#seq-${head})"/>
+        <text class="self" x="${x1 + 38}" y="${y - 1}"><tspan class="num">${k + 1}</tspan> ${esc(m.label)}</text>
+      </g>`;
+      return;
+    }
     s += `<g class="${cls}" data-k="${k}">
       <rect class="hit" x="${Math.min(x1, x2) - 8}" y="${y - 26}" width="${Math.abs(x2 - x1) + 16}" height="${row}"/>
       <line x1="${x1 + 3 * dir}" y1="${y}" x2="${x2 - 3 * dir}" y2="${y}" marker-end="url(#seq-${head})"/>

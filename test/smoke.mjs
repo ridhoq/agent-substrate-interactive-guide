@@ -105,13 +105,14 @@ async function checkPage(page) {
       for (let k = 1; k < total; k++) {
         click(next);
         check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: after next: ${info.textContent}`);
-        check(doc.querySelectorAll(".steps li.cur, .seqgrid .msg.cur").length === 1, `${label}: not exactly one current step`);
+        if (doc.querySelector(".steps")) check(doc.querySelectorAll(".steps li.cur").length === 1, `${label}: not exactly one current step`);
         if (doc.querySelector("svg.seq")) check(doc.querySelectorAll("svg.seq .msg.cur").length === 1, `${label}: not exactly one current arrow`);
       }
       check(next.disabled, `${label}: next enabled at end`);
       for (let k = 1; k < total; k++) click(prev);
       check(info.textContent.includes(`step 1 of ${total}`), `${label}: did not return to step 1`);
-      const items = () => doc.querySelectorAll(".steps li, .seqgrid .msg");
+      // Steps are list items, or only the diagram's arrows when a page has no list.
+      const items = () => doc.querySelector(".steps") ? doc.querySelectorAll(".steps li") : doc.querySelectorAll("svg.seq .msg");
       let lit = 0;
       for (let k = 0; k < total; k++) {
         click(items()[k]);
