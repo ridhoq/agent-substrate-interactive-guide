@@ -25,17 +25,37 @@
 <section id="roles" class="active">
   <h2>Three roles, two interfaces</h2>
   <p>Agent Substrate runs on Kubernetes. It maps many mostly idle <b>actors</b> onto a smaller set of ready <b>workers</b>, which are pods. The control plane starts and stops actors without creating pods, so Kubernetes is not on the critical path.</p>
-<pre>
- ate-api-server ──Atelet.Run / Checkpoint / Restore / Terminate──▶ atelet (one per node)
- (control plane)                                                     │
-                              ateworkerpb.Worker over a Unix socket ◀─┘
-                                                                     ▼
-                                    worker pod: ateworker-gvisor | ateworker-microvm
-                                                                     │
-          WorkerSupport callbacks to atelet (epoch, registration,    │  starts, snapshots
-          sandbox runtimes, crash and suspend reports, egress        │  and stops each
-          policy, actor certificates) ───────────────────────────────┘  actor's sandbox
-</pre>
+<p class="muted narrow-only">Scroll the diagram sideways to see all of it.</p>
+<div class="figwrap"><svg class="fig" viewBox="0 0 900 420" style="min-width:640px" role="img" aria-labelledby="roles-title">
+  <title id="roles-title">ate-api-server calls the Atelet service on each node. atelet calls the worker pod over ateworkerpb.Worker on a Unix socket, and the worker calls back through WorkerSupport. The worker pod starts, snapshots and stops a sandbox for each actor it hosts.</title>
+  <defs>
+    <marker id="rb-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="rb-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="group" x="300" y="14" width="585" height="396" rx="12"/>
+  <text class="s" x="318" y="38">Kubernetes node</text>
+  <rect class="box f-control" x="20" y="50" width="210" height="64" rx="8"/><text class="t" x="125.0" y="78.0" text-anchor="middle">ate-api-server</text><text class="s" x="125.0" y="96.0" text-anchor="middle">control plane</text>
+  <rect class="box f-node" x="480" y="50" width="220" height="64" rx="8"/><text class="t" x="590.0" y="78.0" text-anchor="middle">atelet</text><text class="s" x="590.0" y="96.0" text-anchor="middle">one per node</text>
+  <line class="edge" x1="230" y1="82" x2="476" y2="82" marker-end="url(#rb-ah)"/>
+  <text class="e" x="392" y="72" text-anchor="middle">Atelet service</text>
+  <text class="s" x="392" y="100" text-anchor="middle">Run, Checkpoint,</text>
+  <text class="s" x="392" y="115" text-anchor="middle">Restore, Terminate</text>
+  <rect class="box f-pod" x="330" y="200" width="530" height="190" rx="8"/>
+  <text class="t" x="595" y="226" text-anchor="middle">worker pod</text>
+  <text class="s" x="595" y="245" text-anchor="middle">ateworker-gvisor or ateworker-microvm</text>
+  <rect class="box f-actor" x="350" y="266" width="150" height="62" rx="8"/><text class="t" x="425.0" y="293.0" text-anchor="middle">actor 1</text><text class="s" x="425.0" y="311.0" text-anchor="middle">sandbox</text>
+  <rect class="box f-actor" x="520" y="266" width="150" height="62" rx="8"/><text class="t" x="595.0" y="293.0" text-anchor="middle">actor 2</text><text class="s" x="595.0" y="311.0" text-anchor="middle">sandbox</text>
+  <rect class="box f-actor" x="690" y="266" width="150" height="62" rx="8"/><text class="t" x="765.0" y="293.0" text-anchor="middle">actor N</text><text class="s" x="765.0" y="311.0" text-anchor="middle">sandbox</text>
+  <text class="s" x="595" y="360" text-anchor="middle">The worker starts, snapshots and stops each actor's sandbox.</text>
+  <line class="edge" x1="560" y1="114" x2="560" y2="196" marker-end="url(#rb-ah)"/>
+  <text class="e" x="548" y="150" text-anchor="end">ateworkerpb.Worker</text>
+  <text class="s" x="548" y="167" text-anchor="end">over a Unix socket</text>
+  <line class="edge dash" x1="620" y1="200" x2="620" y2="118" marker-end="url(#rb-ahd)"/>
+  <text class="d" x="632" y="138">WorkerSupport callbacks</text>
+  <text class="s" x="632" y="155">epoch, registration, runtimes,</text>
+  <text class="s" x="632" y="170">crash and suspend reports,</text>
+  <text class="s" x="632" y="185">egress policy, certificates</text>
+</svg></div>
   <p class="muted">Services: <code>Atelet</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L462'>internal/proto/ateletpb/atelet.proto:462</a>, <code>Worker</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateworkerpb/ateworker.proto#L34'>internal/proto/ateworkerpb/ateworker.proto:34</a>, <code>WorkerSupport</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L27'>internal/proto/ateletpb/atelet.proto:27</a>.</p>
   <div class="cards">
     <div class="card"><h4>Actor</h4>A long-lived application, named by atespace, name and UID, and created from an ActorTemplate. It is usually suspended as a snapshot, and runs on a worker only while it is active.</div>

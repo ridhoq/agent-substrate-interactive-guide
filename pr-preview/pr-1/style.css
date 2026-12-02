@@ -86,14 +86,6 @@ button.comp:hover { border-color: var(--accent); }
 .concept .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
 .concept .grid > div { background: var(--panel2); border-radius: 6px; padding: 8px 10px; }
 .concept .grid b.k { display: block; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
-.seqgrid { display: grid; grid-template-columns: 150px minmax(0, 1fr) 150px; max-width: 1000px; }
-.lane { text-align: center; font-weight: 600; padding: 6px; overflow-wrap: anywhere; background: var(--panel2); border: 1px solid var(--line); }
-.lane.gap { background: transparent; border: 0; }
-.msg { grid-column: 1 / span 3; display: grid; grid-template-columns: 150px minmax(0, 1fr) 150px; align-items: center; cursor: pointer; }
-.msg .arrow { padding: 6px 10px; border-bottom: 2px solid var(--line); text-align: center; font-family: ui-monospace, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
-.msg .side { padding: 6px 8px; font-size: 12.5px; color: var(--muted); }
-.msg.cur .arrow { border-color: var(--hl); color: var(--hl); }
-.msg.cur .side { color: var(--text); }
 
 footer { border-top: 1px solid var(--line); padding: 14px 24px 24px; color: var(--muted); font-size: 12.5px; }
 footer p { margin: 4px 0; }
@@ -107,14 +99,11 @@ footer p { margin: 4px 0; }
   header, nav, main, footer { padding-left: 12px; padding-right: 12px; }
   dl { grid-template-columns: 1fr; gap: 2px 0; }
   dd { margin-bottom: 8px; }
-  .seqgrid, .msg { grid-template-columns: 72px minmax(0, 1fr) 72px; }
-  .msg .side { padding: 6px 4px; }
-  .lane { font-size: 10px; padding: 6px 2px; }
 }
 
 /* sequence diagrams (drawSequence in site.js) */
 .seqwrap { overflow-x: auto; margin: 4px 0 12px; max-width: 1100px; }
-.seqwrap svg.seq { display: block; width: 100%; min-width: 760px; height: auto; }
+.seqwrap svg.seq { display: block; width: 100%; height: auto; }
 svg.seq text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12.5px; text-anchor: middle; fill: var(--muted); }
 svg.seq text.lane { fill: var(--text); font-weight: 600; font-size: 13px; }
 svg.seq text.lanesub { font-size: 11px; }
@@ -123,10 +112,11 @@ svg.seq .life { stroke: var(--line); stroke-dasharray: 4 4; }
 svg.seq .msg { cursor: pointer; }
 svg.seq .msg .hit { fill: transparent; }
 svg.seq .msg:hover .hit { fill: rgba(74, 163, 255, .08); }
-svg.seq .msg line { stroke: #7d8fa3; stroke-width: 1.6; }
-svg.seq .msg.alt line { stroke: var(--open); stroke-dasharray: 6 4; }
+svg.seq .msg line, svg.seq .msg path { stroke: #7d8fa3; stroke-width: 1.6; }
+svg.seq text.self { text-anchor: start; }
+svg.seq .msg.alt line, svg.seq .msg.alt path { stroke: var(--open); stroke-dasharray: 6 4; }
 svg.seq .msg.alt text { fill: #c4a8f7; }
-svg.seq .msg.cur line { stroke: var(--hl); stroke-width: 2.6; }
+svg.seq .msg.cur line, svg.seq .msg.cur path { stroke: var(--hl); stroke-width: 2.6; }
 svg.seq .msg.cur text { fill: var(--hl); font-weight: 600; }
 svg.seq .msg .num { font-weight: 700; }
 svg.seq .head { fill: #7d8fa3; } svg.seq .head-alt { fill: var(--open); } svg.seq .head-cur { fill: var(--hl); }
@@ -134,3 +124,21 @@ svg.seq .head { fill: #7d8fa3; } svg.seq .head-alt { fill: var(--open); } svg.se
 .steps li .tag { display: inline-block; font-size: 11px; font-weight: 600; color: #c4a8f7; border: 1px solid var(--open); border-radius: 10px; padding: 0 7px; margin-right: 6px; }
 .narrow-only { display: none; }
 @media (max-width: 760px) { .narrow-only { display: block; font-size: 12.5px; margin: 0 0 4px; } }
+
+/* static diagrams (inline SVG with class "fig") */
+.figwrap { overflow-x: auto; margin: 8px 0 14px; max-width: 1000px; }
+.figwrap svg.fig { display: block; width: 100%; height: auto; }
+svg.fig text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; fill: var(--text); }
+svg.fig text.t { font-weight: 600; }
+svg.fig text.s { font-size: 11.5px; fill: var(--muted); }
+svg.fig text.e { font-size: 12px; fill: #b8c4d0; }
+svg.fig text.d { font-size: 12px; fill: #c4a8f7; }
+svg.fig .box { stroke: var(--line); stroke-width: 1.2; }
+svg.fig .f-control { fill: var(--control); } svg.fig .f-node { fill: var(--node); }
+svg.fig .f-pod { fill: var(--pod); } svg.fig .f-actor { fill: var(--actor); }
+svg.fig .f-panel { fill: var(--panel); } svg.fig .f-chip { fill: var(--panel2); }
+svg.fig .group { fill: none; stroke: var(--muted); stroke-dasharray: 6 5; }
+svg.fig .edge { stroke: #9fb0c2; stroke-width: 1.8; fill: none; }
+svg.fig .edge.dash { stroke: var(--open); stroke-dasharray: 6 4; }
+svg.fig .link { stroke: var(--hl); stroke-width: 3; }
+svg.fig .ah { fill: #9fb0c2; } svg.fig .ah-dash { fill: var(--open); }
