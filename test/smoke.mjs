@@ -69,6 +69,10 @@ async function checkPage(page) {
     check(!/^(https?:)?\/\//.test(m[1]), `${page}: external resource ${m[1]}`);
   }
   check(html.includes('name="viewport"'), `${page}: no viewport meta`);
+  for (const rel of ["icon", "apple-touch-icon"]) {
+    const m = html.match(new RegExp(`<link rel="${rel}" href="([^"]+)"`));
+    check(m && existsSync(join(DOCS, m[1])), `${page}: missing or broken ${rel}`);
+  }
   check(html.includes("unofficial guide"), `${page}: no unofficial footer`);
   check(html.includes(`commit/${SHA}`), `${page}: no verified-against note`);
 
