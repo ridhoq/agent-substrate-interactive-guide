@@ -8,7 +8,7 @@
 </head>
 <body>
 <header>
-  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / 3</div>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / 4</div>
   <h1>Inside a microVM worker</h1>
   <p>A walkthrough of <code>cmd/ateworker-microvm</code> and the shared worker packages it uses: what each piece does, the order they run in for each lifecycle call, and how the actor's network is built.</p>
 </header>
@@ -45,7 +45,7 @@
 
 <section id="net">
   <h2>Per-actor network topologies</h2>
-  <p>Both workers build the actor's network with <code>actornet.SetupSandboxNetwork</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L78-L84'>internal/ateworker/actornet/sandbox.go:78-84</a>. The sandbox always has the address <code>169.254.17.2</code>, and its default gateway is <code>169.254.17.1</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/net.go#L29-L31'>internal/ateworker/actornet/net.go:29-31</a>. At the gateway, nftables redirect IPv4 TCP that leaves the actor's /30 to atunnel's egress listener <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L342-L362'>internal/ateworker/actornet/sandbox.go:342-362</a>. Traffic within the /30 passes, so DNS reaches atunnel's relay at the gateway. Other link-local destinations, and non-TCP IPv4 traffic leaving the /30, are rejected <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L303-L338'>internal/ateworker/actornet/sandbox.go:303-338</a>.</p>
+  <p>Both workers build the actor's network with <code>actornet.SetupSandboxNetwork</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L78-L84'>internal/ateworker/actornet/sandbox.go:78-84</a>. The sandbox always has the address <code>169.254.17.2</code>, and its default gateway is <code>169.254.17.1</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/net.go#L29-L31'>internal/ateworker/actornet/net.go:29-31</a>. See <a href="egress.html">How an actor reaches the network</a> for what happens next. At the gateway, nftables redirect IPv4 TCP that leaves the actor's /30 to atunnel's egress listener <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L342-L362'>internal/ateworker/actornet/sandbox.go:342-362</a>. Traffic within the /30 passes, so DNS reaches atunnel's relay at the gateway. Other link-local destinations, and non-TCP IPv4 traffic leaving the /30, are rejected <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L303-L338'>internal/ateworker/actornet/sandbox.go:303-338</a>.</p>
   <div class="row">
     <div class="grow">
 <h3>gVisor: <code>Veth: true</code>, two namespaces <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-gvisor/hosted.go#L114-L119'>cmd/ateworker-gvisor/hosted.go:114-119</a></h3>
