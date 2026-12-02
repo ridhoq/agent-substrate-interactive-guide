@@ -20,6 +20,8 @@ Then open the address it prints. Opening `docs/index.html` directly from disk al
 
 `test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve and code links are pinned.
 
+Pages link `style.css` and `site.js` with a `?v=` content hash, so browsers that cached an old copy fetch the new one. After you change either file, `npm test` prints the hash each page should use.
+
 ```sh
 npm install
 npm test
