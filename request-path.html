@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How a request reaches an actor · Agent Substrate interactive guide</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,16 +22,10 @@
 <main>
 
 <section id="path" class="active">
-<pre>
-client ─(ate-target-actor: &lt;atespace&gt;/&lt;actor&gt;)─▶ atenet-router (Envoy + ext_proc)
-   ext_proc ─▶ ate-api-server ResumeActor ─▶ atelet Run / Restore ─▶ worker Run / RestoreWorkload
-   (the request is parked and retried while no worker has room)
-Envoy ─mTLS CONNECT─▶ worker pod :8443   (or HTTPS on :443)
-   = atunnel ingress server, inside the worker process
-   authorize(): is the named actor active here? if not: 421 + X-Ate-Assignment-Stale
-   CONNECT: relay bytes  ─▶ the actor's dial function ─▶ 169.254.17.2:&lt;port&gt;
-   HTTPS:   reverse proxy ─▶ the actor's dial function ─▶ 169.254.17.2:&lt;port&gt;
-</pre>
+  <p>Follow one request to a suspended actor. Each arrow is a message. Click an arrow, or use Prev and Next.</p>
+  <div class="legend"><span><span class="alt-swatch"></span>an alternative outcome, off the main path</span></div>
+  <p class="muted narrow-only">Scroll the diagram sideways to see every lane.</p>
+  <div class="seqwrap" id="seq"></div>
   <div class="bar"><button class="btn" id="prev">◀ Prev</button><button class="btn" id="next">Next ▶</button><span class="muted" id="info"></span></div>
   <ol class="steps" id="steps"></ol>
 </section>
@@ -57,7 +53,7 @@ Envoy ─mTLS CONNECT─▶ worker pod :8443   (or HTTPS on :443)
     <li>The HTTPS reverse proxy dials <code>169.254.17.2:80</code> by default <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/net.go#L31'>internal/ateworker/actornet/net.go:31</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/net.go#L35'>internal/ateworker/actornet/net.go:35</a>, or the port in <code>X-Ate-Target-Port</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L48-L53'>internal/atunnel/ingress/ingress.go:48-53</a>.</li>
     <li>The HTTPS reverse proxy keeps the client's <code>Host</code> header, and strips <code>X-Ate-Target-Port</code> and <code>ate-target-actor</code> before the request reaches the actor <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L184-L188'>internal/atunnel/ingress/ingress.go:184-188</a>.</li>
     <li>It also removes <code>X-Ate-Assignment-Stale</code> from actor responses, so an actor can't fake a routing rejection <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L194-L198'>internal/atunnel/ingress/ingress.go:194-198</a>.</li>
-    <li>Egress is a separate path. nftables at the actor's default gateway redirect its outbound TCP to atunnel's egress listener <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L78-L83'>internal/ateworker/actornet/sandbox.go:78-83</a>. See the networking tab of <a href="worker-components.html#net">Inside a microVM worker</a>.</li>
+    <li>Egress is a separate path. nftables at the actor's default gateway redirect its outbound TCP to atunnel's egress listener <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L78-L83'>internal/ateworker/actornet/sandbox.go:78-83</a>. See <a href="egress.html">How an actor reaches the network</a>.</li>
   </ul>
 </section>
 
@@ -68,32 +64,59 @@ Envoy ─mTLS CONNECT─▶ worker pod :8443   (or HTTPS on :443)
 </footer>
 <script src="site.js"></script>
 <script>
+const LANES = [
+  { id: "client", label: "client" },
+  { id: "router", label: "atenet-router", sub: "Envoy + ext_proc" },
+  { id: "api", label: "ate-api-server", sub: "control plane" },
+  { id: "atelet", label: "atelet", sub: "on the node" },
+  { id: "worker", label: "worker pod", sub: "atunnel" },
+  { id: "actor", label: "actor", sub: "in its sandbox" },
+];
 const STEPS = [
-  ["A client sends a request with the header <code>ate-target-actor: &lt;atespace&gt;/&lt;actor&gt;</code> to atenet-router.",
-   "The header picks the actor. The <code>Host</code> header stays the application's own. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atenet/headers.go#L26-L29'>internal/atenet/headers.go:26-29</a>"],
-  ["Envoy's ext_proc filter hands the request headers to the router, which calls <code>ResumeActor</code> on ate-api-server.",
-   "If the actor is suspended, ate-api-server assigns it a worker and calls atelet <code>Run</code> or <code>Restore</code>. atelet then calls the worker's <code>RunWorkload</code> or <code>RestoreWorkload</code>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/ingress/ingress.go#L110-L111'>cmd/atenet/internal/router/ingress/ingress.go:110-111</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L777'>workflow_resume.go:777 (Run)</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L832'>:832 (Restore)</a>"],
-  ["If no worker has room, the router parks the request and retries.",
-   "<code>ResourceExhausted</code>, <code>Unavailable</code> and <code>Aborted</code> are retried with backoff until the park budget elapses (<code>--parked-request-budget</code>, 5 s by default). The budget stops new attempts only. A resume already in flight is not canceled, and can still serve the request late. Otherwise the client gets a 503. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/request-parking.md#L41-L63'>docs/concepts/request-parking.md:41-63</a>"],
-  ["Envoy opens an mTLS CONNECT tunnel to atunnel on the worker pod, port 8443.",
-   "With <code>--upstream-connect=false</code> the router uses HTTPS on port 443 instead <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/cmd.go#L85'>cmd/atenet/internal/router/cmd.go:85</a>. atunnel accepts only the router's SPIFFE identity <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L86-L90'>internal/atunnel/tunnel.go:86-90</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L140-L147'>internal/atunnel/ingress/ingress.go:140-147</a>."],
-  ["atunnel's <code>authorize()</code> looks up the named actor among its active actors.",
-   "If the actor isn't active on this worker, atunnel answers 421 with <code>X-Ate-Assignment-Stale</code>, so the router can look up the assignment again. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L549'>internal/atunnel/ingress/ingress.go:549</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L581-L584'>internal/atunnel/ingress/ingress.go:581-584</a>"],
-  ["atunnel dials the actor through its dial function and relays the tunnel's bytes in both directions.",
-   "The port comes from the CONNECT authority: 80 unless the client's own CONNECT named another. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L339-L353'>internal/atunnel/ingress/ingress.go:339-353</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/ingress/ingress.go#L96-L108'>cmd/atenet/internal/router/ingress/ingress.go:96-108</a> In HTTPS mode a reverse proxy forwards each request instead, and the port comes from <code>X-Ate-Target-Port</code>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L178-L199'>internal/atunnel/ingress/ingress.go:178-199</a>"],
-  ["The dial function connects to <code>169.254.17.2:&lt;port&gt;</code> from the actor's gateway namespace.",
-   "<a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L603-L605'>internal/ateworker/actornet/sandbox.go:603-605</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/net.go#L31'>internal/ateworker/actornet/net.go:31</a>"],
-  ["The application inside the sandbox answers.",
-   "gVisor: runsc's own network stack holds the address. microVM: the guest kernel holds it, behind a tap device."],
+  { from: "client", to: "router", label: "request, ate-target-actor",
+    t: "A client sends a request with the header <code>ate-target-actor: &lt;atespace&gt;/&lt;actor&gt;</code> to atenet-router.",
+    x: "The header picks the actor. The <code>Host</code> header stays the application's own. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atenet/headers.go#L26-L29'>internal/atenet/headers.go:26-29</a>" },
+  { from: "router", to: "api", label: "ResumeActor",
+    t: "Envoy's ext_proc filter hands the request headers to the router, which calls <code>ResumeActor</code> on ate-api-server.",
+    x: "<a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/ingress/ingress.go#L110-L111'>cmd/atenet/internal/router/ingress/ingress.go:110-111</a>" },
+  { from: "api", to: "router", label: "ResourceExhausted: park, retry", alt: true,
+    t: "If no worker has room, the router parks the request and retries.",
+    x: "<code>ResourceExhausted</code>, <code>Unavailable</code> and <code>Aborted</code> are retried with backoff until the park budget elapses (<code>--parked-request-budget</code>, 5 s by default). The budget stops new attempts only. A resume already in flight is not canceled, and can still serve the request late. Otherwise the client gets a 503. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/request-parking.md#L41-L63'>docs/concepts/request-parking.md:41-63</a>" },
+  { from: "api", to: "atelet", label: "Run / Restore",
+    t: "If the actor is suspended, ate-api-server assigns it a worker and calls atelet <code>Run</code> or <code>Restore</code> on that worker's node.",
+    x: "<a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L777'>workflow_resume.go:777 (Run)</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L832'>:832 (Restore)</a>" },
+  { from: "atelet", to: "worker", label: "Run / RestoreWorkload",
+    t: "atelet prepares the node side and calls the worker's <code>RunWorkload</code> or <code>RestoreWorkload</code> over its Unix socket.",
+    x: "See <a href='runtime-boundary.html#rpcs'>The runtime boundary</a>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L929'>cmd/atelet/main.go:929</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L1877'>cmd/atelet/main.go:1877</a>" },
+  { from: "worker", to: "actor", label: "boot, wakeup probe",
+    t: "The worker boots or restores the sandbox, waits for each wakeup probe to answer 200, and then activates ingress for the actor.",
+    x: "See <a href='worker-components.html#seq'>the Run and Restore sequences</a>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L602'>cmd/ateworker-microvm/run.go:602</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L616'>cmd/ateworker-microvm/run.go:616</a>" },
+  { from: "api", to: "router", label: "actor: worker IP, SPIFFE ID",
+    t: "<code>ResumeActor</code> returns the running actor with its worker assignment: the worker pod's IP and SPIFFE ID.",
+    x: "The router routes the request to that worker, and checks atunnel's identity against the SPIFFE ID. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/ingress/ingress.go#L126-L147'>cmd/atenet/internal/router/ingress/ingress.go:126-147</a>" },
+  { from: "router", to: "worker", label: "mTLS CONNECT :8443",
+    t: "Envoy opens an mTLS CONNECT tunnel to atunnel on the worker pod, port 8443. atunnel's <code>authorize()</code> checks that the named actor is active on this worker.",
+    x: "With <code>--upstream-connect=false</code> the router uses HTTPS on port 443 instead <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/cmd.go#L85'>cmd/atenet/internal/router/cmd.go:85</a>. atunnel accepts only the router's SPIFFE identity <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L86-L90'>internal/atunnel/tunnel.go:86-90</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L140-L147'>internal/atunnel/ingress/ingress.go:140-147</a>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L549'>internal/atunnel/ingress/ingress.go:549</a>" },
+  { from: "worker", to: "router", label: "421 X-Ate-Assignment-Stale", alt: true,
+    t: "If the actor isn't active on this worker, atunnel answers 421.",
+    x: "The <code>X-Ate-Assignment-Stale</code> header tells the router to look up the assignment again. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L581-L584'>internal/atunnel/ingress/ingress.go:581-584</a>" },
+  { from: "worker", to: "actor", label: "dial 169.254.17.2:port",
+    t: "atunnel dials <code>169.254.17.2:&lt;port&gt;</code> through the actor's dial function, from the actor's gateway namespace, and relays the tunnel's bytes in both directions.",
+    x: "The port comes from the CONNECT authority: 80 unless the client's own CONNECT named another. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L339-L353'>internal/atunnel/ingress/ingress.go:339-353</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/ingress/ingress.go#L96-L108'>cmd/atenet/internal/router/ingress/ingress.go:96-108</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L603-L605'>internal/ateworker/actornet/sandbox.go:603-605</a> In HTTPS mode a reverse proxy forwards each request instead, and the port comes from <code>X-Ate-Target-Port</code>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L178-L199'>internal/atunnel/ingress/ingress.go:178-199</a>" },
+  { from: "actor", to: "client", label: "response, through atunnel and the router",
+    t: "The application inside the sandbox answers. The response travels back through atunnel and the router to the client.",
+    x: "gVisor: runsc's own network stack holds the actor's address. microVM: the guest kernel holds it, behind a tap device." },
 ];
 const ol = document.getElementById("steps");
+const seqEl = document.getElementById("seq");
 const stepper = setupStepper({
   count: () => STEPS.length,
   prev: document.getElementById("prev"),
   next: document.getElementById("next"),
   info: document.getElementById("info"),
   render(i, go) {
-    ol.innerHTML = STEPS.map(([t, x], k) => `<li class="${k === i ? "cur" : ""}" data-k="${k}"><span class="n">${k + 1}.</span>${t}<div class="extra">${x}</div></li>`).join("");
+    drawSequence(seqEl, { lanes: LANES, msgs: STEPS, cur: i, pick: go, title: "Sequence of messages from a client request to the actor" });
+    ol.innerHTML = STEPS.map((m, k) => `<li class="${k === i ? "cur" : ""}" data-k="${k}"><span class="n">${k + 1}.</span>${m.alt ? `<span class="tag">alternative</span>` : ""}${m.t}<div class="extra">${m.x}</div></li>`).join("");
     ol.querySelectorAll("li").forEach(li => li.addEventListener("click", e => { if (!e.target.closest("a")) go(+li.dataset.k); }));
   },
 });
