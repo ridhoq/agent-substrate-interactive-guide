@@ -1,6 +1,7 @@
 // Smoke test for docs/: loads every page in jsdom, fails on script errors,
 // exercises every tab, step-through and component button, and checks links.
 import { JSDOM, VirtualConsole } from "jsdom";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -69,6 +70,14 @@ async function checkPage(page) {
     check(!/^(https?:)?\/\//.test(m[1]), `${page}: external resource ${m[1]}`);
   }
   check(html.includes('name="viewport"'), `${page}: no viewport meta`);
+  // style.css and site.js carry a content hash, so a browser holding an old
+  // copy (Pages sends max-age=600) fetches the new one with the new HTML.
+  for (const asset of ["style.css", "site.js"]) {
+    const want = createHash("sha256").update(readFileSync(join(DOCS, asset))).digest("hex").slice(0, 8);
+    for (const m of html.matchAll(new RegExp(`(?:href|src)="${asset.replace(".", "\\.")}(\\?v=[0-9a-f]+)?"`, "g"))) {
+      check(m[1] === `?v=${want}`, `${page}: ${asset} must be linked as ${asset}?v=${want}`);
+    }
+  }
   for (const rel of ["icon", "apple-touch-icon"]) {
     const m = html.match(new RegExp(`<link rel="${rel}" href="([^"]+)"`));
     check(m && existsSync(join(DOCS, m[1])), `${page}: missing or broken ${rel}`);
