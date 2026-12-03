@@ -1,6 +1,6 @@
 // Smoke test for docs/: loads every page in jsdom, fails on script errors,
 // exercises every tab, step-through and component button, and checks links.
-// It also reads each page without scripts.
+// It also reads each page without scripts, and checks docs/llms.txt.
 import { JSDOM, VirtualConsole } from "jsdom";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -130,6 +130,26 @@ function checkNoScript(page, html) {
   }
 }
 
+// llms.txt lists every page with an absolute link.
+{
+  const BASE = "https://ridhoq.github.io/agent-substrate-interactive-guide/";
+  const path = join(DOCS, "llms.txt");
+  check(existsSync(path), "docs/llms.txt is missing");
+  if (existsSync(path)) {
+    const txt = readFileSync(path, "utf8");
+    check(/^# \S/.test(txt), "llms.txt: no H1");
+    check(txt.includes(SHA), "llms.txt: no pinned commit");
+    check(!txt.includes("\u2014"), "llms.txt: em-dash");
+    const linked = new Set();
+    for (const [, url] of txt.matchAll(/\]\(([^)]+)\)/g)) {
+      if (!url.startsWith(BASE)) continue;
+      const file = url.slice(BASE.length) || "index.html";
+      check(existsSync(join(DOCS, file)), `llms.txt: broken link ${url}`);
+      linked.add(file);
+    }
+    for (const page of readdirSync(DOCS).filter(f => f.endsWith(".html"))) check(linked.has(page), `llms.txt: no link to ${page}`);
+  }
+}
 for (const page of readdirSync(DOCS).filter(f => f.endsWith(".html"))) {
   try {
     await checkPage(page);
