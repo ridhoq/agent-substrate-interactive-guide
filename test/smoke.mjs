@@ -62,6 +62,7 @@ const tabIds = {};
 // must be in the HTML; scripts only read it to draw the interactive views.
 const SEQUENCES = {
   "control-plane.html": { Resume: 14, Suspend: 13 },
+  "identity.html": { "Pod certificate": 11, "Trust bundle": 7, "Actor certificate": 13, "Actor JWT": 9 },
   "request-path.html": { "": 11 },
   "egress.html": { "": 15 },
   "worker-components.html": { Startup: 8, Run: 14, Checkpoint: 14, Restore: 8, Terminate: 4, Crash: 3 },
@@ -69,6 +70,7 @@ const SEQUENCES = {
 };
 const PHRASES = {
   "control-plane.html": ["lease:actor:<atespace>:<name>", "BindActorToWorker", "IMMEDIATE for a sync suspend", "A crashed actor can't resume."],
+  "identity.html": ["podidentity.podcert.ate.dev/identity", "beginRefreshAt", "podcert.ate.dev/canarying: live", "spiffe://substrate-actor.local/worker-for-actor/", "can_mint_actor_jwt"],
   "request-path.html": ["Envoy's ext_proc filter hands the request headers", "X-Ate-Assignment-Stale"],
   "egress.html": ["SO_ORIGINAL_DST", "the relay answers NXDOMAIN"],
   "worker-components.html": ["MintActorCertificate, AcquireWorkerEpoch", "Delegate the pod's cgroup", "Snapshot fidelity", "memborrow (snapshot page-cache budget)"],
@@ -202,11 +204,14 @@ async function checkPage(page) {
   }
 
   // Step-throughs: walk every sequence to its end and back, then click steps.
+  // A page can have one on each of two tabs, so look only inside the tab that
+  // holds the Prev and Next buttons.
   for (const [p, n] of [["prev", "next"], ["wprev", "wnext"]]) {
     const prev = doc.getElementById(p), next = doc.getElementById(n);
     if (!prev) continue;
-    const info = doc.getElementById("info") || doc.getElementById("stepinfo") || doc.getElementById("winfo");
-    const seqButtons = () => [...doc.querySelectorAll("#seqbar button, #walkBar button")];
+    const root = prev.closest("main > section");
+    const info = root.querySelector("#info, #stepinfo, #winfo");
+    const seqButtons = () => [...root.querySelectorAll("#seqbar button, #walkBar button")];
     const names = seqButtons().length ? seqButtons().map(b => b.textContent) : [""];
     for (const name of names) {
       const label = name || page;
@@ -222,27 +227,27 @@ async function checkPage(page) {
       for (let k = 1; k < total; k++) {
         click(next);
         check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: after next: ${info.textContent}`);
-        if (doc.querySelector(".steps")) check(doc.querySelectorAll(".steps li.cur").length === 1, `${label}: not exactly one current step`);
-        if (doc.querySelector("svg.seq")) check(doc.querySelectorAll("svg.seq .msg.cur").length === 1, `${label}: not exactly one current arrow`);
+        if (root.querySelector(".steps")) check(root.querySelectorAll(".steps li.cur").length === 1, `${label}: not exactly one current step`);
+        if (root.querySelector("svg.seq")) check(root.querySelectorAll("svg.seq .msg.cur").length === 1, `${label}: not exactly one current arrow`);
       }
       check(next.disabled, `${label}: next enabled at end`);
       for (let k = 1; k < total; k++) click(prev);
       check(info.textContent.includes(`step 1 of ${total}`), `${label}: did not return to step 1`);
       // Steps are the items of the visible list, or only the diagram's arrows
       // when a page has no list. Lists of other sequences are hidden.
-      const items = () => doc.querySelector(".steps")
-        ? [...doc.querySelectorAll(".steps li")].filter(li => !li.closest("[hidden]"))
-        : doc.querySelectorAll("svg.seq .msg");
+      const items = () => root.querySelector(".steps")
+        ? [...root.querySelectorAll(".steps li")].filter(li => !li.closest("[hidden]"))
+        : root.querySelectorAll("svg.seq .msg");
       let lit = 0;
       for (let k = 0; k < total; k++) {
         click(items()[k]);
         check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: click on step ${k + 1}`);
-        lit += doc.querySelectorAll("#minimap .comp.lit").length;
+        lit += root.querySelectorAll("#minimap .comp.lit").length;
         checkLinks(page, doc);
       }
-      if (doc.getElementById("minimap")) check(lit > 0, `${label}: no step lights a component`);
+      if (root.querySelector("#minimap")) check(lit > 0, `${label}: no step lights a component`);
       // Clicking an arrow in a sequence diagram selects its step.
-      const arrows = () => doc.querySelectorAll("svg.seq .msg");
+      const arrows = () => root.querySelectorAll("svg.seq .msg");
       if (arrows().length) {
         check(arrows().length === total, `${label}: ${arrows().length} arrows for ${total} steps`);
         for (let k = 0; k < total; k++) {

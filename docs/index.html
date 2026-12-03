@@ -16,17 +16,18 @@
 <main>
 <section class="active">
   <p>Agent Substrate runs agent-like applications on Kubernetes. It maps many <b>actors</b> onto a smaller set of ready <b>workers</b>, which are pods. Agents tend to be idle most of the time, so an idle actor is suspended as a snapshot and frees its place on the worker. When a request arrives, the actor is restored on a suitable worker with room.</p>
-  <p>These pages follow one actor through that system: who starts it, what the control plane records about it, how a request reaches it, how it reaches the network, and what runs on the node while it is active. They are for someone reading the Substrate code for the first time. Each page introduces its terms as it goes, and links each claim to the line of code it comes from.</p>
+  <p>These pages follow one actor through that system: who starts it, what the control plane records about it, how it and the components around it prove who they are, how a request reaches it, how it reaches the network, and what runs on the node while it is active. They are for someone reading the Substrate code for the first time. Each page introduces its terms as it goes, and links each claim to the line of code it comes from.</p>
 
   <h2>Topics</h2>
   <p class="muted">Read them in order the first time. Each page has tabs, and most have a step-through you can click.</p>
   <div class="cards">
     <a class="card" href="runtime-boundary.html"><h4>1. The runtime boundary</h4>The three roles (control plane, atelet, worker), the gRPC contract between atelet and a worker, how failed calls are handled, and where the code branches on the sandbox class.</a>
     <a class="card" href="control-plane.html"><h4>2. Inside the control plane</h4>A clickable map of ate-api-server's parts, where it keeps its state, step-throughs of ResumeActor and SuspendActor, and the actor states.</a>
-    <a class="card" href="request-path.html"><h4>3. How a request reaches an actor</h4>A step-through from a client's request to the application inside the sandbox, through atenet-router, ResumeActor and the worker's atunnel.</a>
-    <a class="card" href="egress.html"><h4>4. How an actor reaches the network</h4>A step-through of an outbound call: the DNS relay, atunnel's CONNECT tunnel, the egress gateway's checks, and the actor's egress policy.</a>
-    <a class="card" href="worker-components.html"><h4>5. Inside a microVM worker</h4>A clickable map of the microVM worker's components, step-throughs of its startup and each lifecycle call, and the per-actor network topologies.</a>
-    <a class="card" href="runtime-processes.html"><h4>6. How a worker runs its runtime processes</h4>How the microVM worker starts, controls and watches cloud-hypervisor and virtiofsd, compared with how the gVisor worker runs runsc.</a>
+    <a class="card" href="identity.html"><h4>3. Identity and trust</h4>How components get certificates through PodCertificateRequests and ClusterTrustBundles, and step-throughs of how a pod certificate, an actor certificate and an actor JWT are issued and checked.</a>
+    <a class="card" href="request-path.html"><h4>4. How a request reaches an actor</h4>A step-through from a client's request to the application inside the sandbox, through atenet-router, ResumeActor and the worker's atunnel.</a>
+    <a class="card" href="egress.html"><h4>5. How an actor reaches the network</h4>A step-through of an outbound call: the DNS relay, atunnel's CONNECT tunnel, the egress gateway's checks, and the actor's egress policy.</a>
+    <a class="card" href="worker-components.html"><h4>6. Inside a microVM worker</h4>A clickable map of the microVM worker's components, step-throughs of its startup and each lifecycle call, and the per-actor network topologies.</a>
+    <a class="card" href="runtime-processes.html"><h4>7. How a worker runs its runtime processes</h4>How the microVM worker starts, controls and watches cloud-hypervisor and virtiofsd, compared with how the gVisor worker runs runsc.</a>
   </div>
 
   <h2>About the code links</h2>

@@ -1,6 +1,6 @@
 # Agent Substrate interactive guide
 
-Interactive notes on how [Agent Substrate](https://github.com/agent-substrate/substrate) runs actors: the runtime boundary between atelet and a worker, the control plane and the state it keeps, the path a request takes to an actor, the parts of the microVM worker, and how a worker runs its runtime processes.
+Interactive notes on how [Agent Substrate](https://github.com/agent-substrate/substrate) runs actors: the runtime boundary between atelet and a worker, the control plane and the state it keeps, how components and actors prove their identity, the path a request takes to an actor, the parts of the microVM worker, and how a worker runs its runtime processes.
 
 This is an unofficial guide. It is not Agent Substrate project documentation. For that, see the [Substrate repository](https://github.com/agent-substrate/substrate) and the [Substrate docs](https://ate.dev/docs/).
 
