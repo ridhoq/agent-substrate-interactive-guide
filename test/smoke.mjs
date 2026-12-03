@@ -169,7 +169,7 @@ async function checkPage(page) {
   for (const asset of ["style.css", "site.js"]) {
     const want = createHash("sha256").update(readFileSync(join(DOCS, asset))).digest("hex").slice(0, 8);
     for (const m of html.matchAll(new RegExp(`(?:href|src)="${asset.replace(".", "\\.")}(\\?v=[0-9a-f]+)?"`, "g"))) {
-      check(m[1] === `?v=${want}`, `${page}: ${asset} must be linked as ${asset}?v=${want}`);
+      check(m[1] === `?v=${want}`, `${page}: ${asset} must be linked as ${asset}?v=${want}; run npm run bump`);
     }
   }
   for (const rel of ["icon", "apple-touch-icon"]) {
