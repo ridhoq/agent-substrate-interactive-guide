@@ -40,7 +40,37 @@ function setupStepper({ count, render, prev, next, info, label }) {
   }
   prev.addEventListener("click", () => { if (i > 0) { i--; draw(); } });
   next.addEventListener("click", () => { if (i < count() - 1) { i++; draw(); } });
-  return { draw, reset() { i = 0; draw(); }, get index() { return i; } };
+  return { draw, go(k) { i = k; draw(); }, reset() { i = 0; draw(); }, get index() { return i; } };
+}
+
+// The page holds each sequence as a list. Each <li> is one message, with
+// data-from and data-to naming lanes and data-alt marking an alternative
+// outcome. The arrow label is data-label, or the text of the item's .label.
+function readMessages(items) {
+  return items.map(li => ({
+    from: li.dataset.from,
+    to: li.dataset.to,
+    alt: "alt" in li.dataset,
+    label: li.dataset.label ?? li.querySelector(".label").textContent,
+  }));
+}
+
+// A step-through over a sequence diagram and the step list it is read from.
+// Clicking an arrow or a step selects it.
+function setupSequenceList({ list, diagram, lanes, title, prev, next, info }) {
+  const items = [...list.children];
+  const msgs = readMessages(items);
+  list.classList.add("live");
+  const stepper = setupStepper({
+    count: () => items.length, prev, next, info,
+    render(i, go) {
+      drawSequence(diagram, { lanes, msgs, cur: i, pick: go, title });
+      items.forEach((li, k) => li.classList.toggle("cur", k === i));
+    },
+  });
+  items.forEach((li, k) => li.addEventListener("click", e => { if (!e.target.closest("a")) stepper.go(k); }));
+  stepper.draw();
+  return stepper;
 }
 
 // Draws a sequence diagram into el as inline SVG. lanes is a list of

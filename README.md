@@ -16,9 +16,13 @@ python3 -m http.server --directory docs 8000
 
 Then open the address it prints. Opening `docs/index.html` directly from disk also works.
 
+## Page content
+
+Agents often read a page as text, without running its scripts. Keep all page text in the HTML: step lists, component descriptions, glossary terms and code links. Scripts read that markup and draw the interactive views from it. Structured fields the scripts need are `data-*` attributes, such as `data-from`, `data-to` and `data-label` on a step, or `data-ids` for the components a step uses. Each static SVG diagram has a visible `<figcaption>`, and a wide diagram's narrow-screen hint is in its `data-hint` attribute.
+
 ## Test
 
-`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve and code links are pinned.
+`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve and code links are pinned. It also reads each page without running scripts and checks that its content is in the HTML.
 
 Pages link `style.css` and `site.js` with a `?v=` content hash, so browsers that cached an old copy fetch the new one. After you change either file, `npm test` prints the hash each page should use.
 
