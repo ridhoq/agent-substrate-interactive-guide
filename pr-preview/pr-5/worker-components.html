@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside a microVM worker · Agent Substrate interactive guide</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=9081a885">
+</head>
+<body>
+<header>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / 6</div>
+  <h1>Inside a microVM worker</h1>
+  <p>A walkthrough of <code>cmd/ateworker-microvm</code> and the shared worker packages it uses: what each piece does, the order they run in for each lifecycle call, and how the actor's network is built.</p>
+</header>
+<nav id="tabs">
+  <button data-tab="map" class="active">Component map</button>
+  <button data-tab="seq">Lifecycle step-through</button>
+  <button data-tab="net">Networking</button>
+  <button data-tab="glossary">Glossary</button>
+</nav>
+<main>
+
+<section id="map" class="active">
+  <div class="legend">
+    <span><span class="badge b-shared">shared</span> package under <code>internal/</code>, used by both workers</span>
+    <span><span class="badge b-binary">per binary</span> each worker has its own</span>
+    <span><span class="badge b-runtime">microVM</span> specific to this runtime</span>
+    <span><span class="badge b-na">outside</span> not part of the worker</span>
+  </div>
+  <div class="row">
+    <div class="grow" id="mapRoot">
+      <div class="box control" data-group="control">
+        <h2 class="title">Control plane (outside the node)</h2>
+        <div class="comps">
+          <section class="cdef" data-id="router" data-kind="na">
+            <h3>atenet-router (Envoy + ext_proc)</h3>
+            <span class="badge b-na">outside</span>
+            <p>Receives client requests that name an actor in <code>ate-target-actor</code>. It resumes the actor through the control plane, parking the request while no worker has room, then tunnels it to the worker's atunnel. See <a href='request-path.html'>How a request reaches an actor</a>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/request-parking.md'>docs/concepts/request-parking.md</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/README.md'>cmd/atenet/README.md</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="ateapi" data-kind="na">
+            <h3>ate-api-server (control plane)</h3>
+            <span class="badge b-na">outside</span>
+            <p>Picks a worker for an actor and drives its lifecycle by calling atelet's <code>Atelet</code> service: Run, Checkpoint, Restore and Terminate.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L462'>internal/proto/ateletpb/atelet.proto:462</a> service Atelet</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L25'>api/ateapi/v1/ateapi.proto:25</a> public Control API</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="box node" data-group="node">
+        <h2 class="title">Node: atelet DaemonSet</h2>
+        <div class="comps">
+          <section class="cdef" data-id="atelet" data-kind="na">
+            <h3>atelet</h3>
+            <span class="badge b-na">outside</span>
+            <p>The per-node agent. Before Run and Restore it resets the actor's directories, stages sandbox assets into <code>sandbox_assets_dir</code> and builds one OCI bundle per container. Then it dials the worker's Unix socket and makes the call. After a checkpoint it uploads the files the worker listed, or keeps them on the node.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L883'>cmd/atelet/main.go:883</a> directory reset</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L929'>cmd/atelet/main.go:929</a> RunWorkload call</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L1111'>cmd/atelet/main.go:1111</a> CheckpointWorkload call</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L1877'>cmd/atelet/main.go:1877</a> RestoreWorkload call</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L2158'>cmd/atelet/main.go:2158</a> TerminateWorkload call</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L2241'>cmd/atelet/main.go:2241</a> prepareOCIBundles</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L2442'>cmd/atelet/main.go:2442</a> DialWorkerPod</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="workersupport" data-kind="na">
+            <h3>WorkerSupport service (in atelet)</h3>
+            <span class="badge b-na">outside</span>
+            <p>Calls a worker makes into atelet: MintActorCertificate, AcquireWorkerEpoch, RegisterWorker, SetWorkerSandboxRuntimes, RequestActorSuspend, GetActorEgressPolicy and ReportActorCrashed.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L27-L71'>internal/proto/ateletpb/atelet.proto:27-71</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="objstore" data-kind="na">
+            <h3>object-store plugin (sidecar)</h3>
+            <span class="badge b-na">outside</span>
+            <p>A sidecar next to atelet. It uploads and fetches snapshot files and fetches sandbox assets, over a Unix socket. atelet has no object storage credentials of its own.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md#L395'>docs/concepts/architecture.md:395</a> Storage Mover</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/tree/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/objectstore-plugin'>cmd/objectstore-plugin/</a></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="box pod" data-group="pod">
+        <h2 class="title">Worker pod: the ateworker-microvm process</h2>
+        <div class="comps">
+          <section class="cdef" data-id="grpc" data-kind="binary">
+            <h3>Worker gRPC server</h3>
+            <span class="badge b-binary">per binary</span>
+            <p>Serves <code>ateworkerpb.Worker</code> on a Unix socket at <code>nodepath.WorkerSocketPath(podUID)</code>, where atelet's <code>DialWorkerPod</code> connects. It is atelet's lifecycle API into a runtime. The rest of the boundary is the WorkerSupport callbacks and the paths in <code>internal/nodepath</code>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L211-L216'>cmd/ateworker-microvm/main.go:211-216</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/nodepath/nodepath.go#L101'>internal/nodepath/nodepath.go:101</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateworkerpb/ateworker.proto#L34'>internal/proto/ateworkerpb/ateworker.proto:34</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="pid1" data-kind="shared">
+            <h3>pid1 init</h3>
+            <span class="badge b-shared">shared</span>
+            <p>When the worker runs as PID 1, it re-executes itself as its only child and reaps every orphan. Without this, reaping orphans would race <code>os/exec</code> for the exit status of the worker's own subprocesses.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/pid1/pid1.go#L17-L22'>internal/ateworker/pid1/pid1.go:17-22</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/pid1/pid1.go#L40'>internal/ateworker/pid1/pid1.go:40</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L92'>cmd/ateworker-microvm/main.go:92</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="register" data-kind="shared">
+            <h3>register (epoch and registration)</h3>
+            <span class="badge b-shared">shared</span>
+            <p>At startup it registers the worker through atelet: it gets an epoch, reports pod IPs and capacity, and reports the sandbox class and runtimes. It keeps the runtimes reported when atelet rewrites them. <code>Epoch.Require()</code> refuses Run and Restore until registration. The package also has the crash reporter.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/register/register.go#L263-L277'>internal/ateworker/register/register.go:263-277</a> Report</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/register/register.go#L84'>internal/ateworker/register/register.go:84</a> Epoch.Require</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/register/crash.go#L56'>internal/ateworker/register/crash.go:56</a> ReportCrashed</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L296-L318'>cmd/ateworker-microvm/main.go:296-318</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="atunnel" data-kind="shared">
+            <h3>atunnel (ingress, egress, DNS)</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Ingress: an mTLS HTTPS and CONNECT reverse proxy. Each actor is activated with a dial function, and deactivated when it stops. Egress: a transparent TCP proxy to the egress gateway. Also a DNS relay that checks the actor's egress policy.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L122'>internal/atunnel/tunnel.go:122</a> Start</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L232'>internal/atunnel/tunnel.go:232</a> PrepareEgress</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L447'>internal/atunnel/ingress/ingress.go:447</a> Activate</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L500'>internal/atunnel/ingress/ingress.go:500</a> Deactivate</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="actornet" data-kind="shared">
+            <h3>actornet (per-actor network namespace)</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Creates the actor's network namespace, the gateway address, the nftables egress redirect, and a dialer that connects from the gateway side. It has two shapes: a veth pair across two namespaces (gVisor) or one namespace with a tap (microVM). See the Networking tab.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L41'>internal/ateworker/actornet/sandbox.go:41</a> SandboxNetwork</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L84'>internal/ateworker/actornet/sandbox.go:84</a> SetupSandboxNetwork</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L475'>internal/ateworker/actornet/sandbox.go:475</a> ServeSandbox</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/hosted.go#L93'>cmd/ateworker-microvm/hosted.go:93</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="actorlock" data-kind="shared">
+            <h3>actorlock (per-actor lock, in-flight set)</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Serializes lifecycle RPCs for each actor with a cancelable mutex keyed by actor UID. The in-flight set lets graceful shutdown wait for running boots, restores and checkpoints.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/actorlock/actorlock.go#L72'>internal/actorlock/actorlock.go:72</a> Locks.Lock</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/actorlock/inflight.go#L54'>internal/actorlock/inflight.go:54</a> InFlight.WaitIdle</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="hosted" data-kind="binary">
+            <h3>hostedActor table</h3>
+            <span class="badge b-binary">per binary</span>
+            <p>The worker's record for each actor: attribution, network session, the running VM, the stats target, usage state and booked memory. <code>admitActor</code> enforces <code>--max-actors</code>. <code>unhostActor</code> removes the actor's network and cgroup.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/hosted.go#L37'>cmd/ateworker-microvm/hosted.go:37</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/hosted.go#L60'>cmd/ateworker-microvm/hosted.go:60</a> admitActor</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/hosted.go#L76'>cmd/ateworker-microvm/hosted.go:76</a> hostActor</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/hosted.go#L124'>cmd/ateworker-microvm/hosted.go:124</a> unhostActor</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="ckpt" data-kind="shared">
+            <h3>checkpoint helpers (internal/ateworker)</h3>
+            <span class="badge b-shared">shared</span>
+            <p><code>RecordCheckpoint</code> writes a completion marker with the node's boot ID. <code>ReuseCheckpoint</code> answers a retried CheckpointWorkload from it when the actor is no longer hosted. <code>CheckpointContext</code> keeps the caller's deadline but drops its cancellation, so atelet going away doesn't cancel a checkpoint that may already have stopped the workload.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/checkpoint.go#L27-L31'>internal/ateworker/checkpoint.go:27-31</a> CheckpointContext</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/checkpoint.go#L56'>internal/ateworker/checkpoint.go:56</a> RecordCheckpoint</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/checkpoint.go#L77'>internal/ateworker/checkpoint.go:77</a> ReuseCheckpoint</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L86'>cmd/ateworker-microvm/checkpoint.go:86</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="validation" data-kind="shared">
+            <h3>request validation</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Validators generated from the <code>+k8s:</code> tags in <code>ateworker.proto</code>, shared by both workers. Each lifecycle handler calls them first.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworkervalidation/doc.go#L15-L27'>internal/ateworkervalidation/doc.go:15-27</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworkervalidation/validate.go#L32'>internal/ateworkervalidation/validate.go:32</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="wakeup" data-kind="shared">
+            <h3>wakeupprobe</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Polls each container's HTTP wakeup probe through the actor's dialer until it answers 200. Ingress is activated only after that.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/wakeupprobe/wakeupprobe.go#L73'>internal/wakeupprobe/wakeupprobe.go:73</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L602'>cmd/ateworker-microvm/run.go:602</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="stats" data-kind="shared">
+            <h3>workerstats (usage and GetWorkloadStats)</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Per-activation usage state, a periodic sampler, and usage records. Each runtime supplies its own reading. The microVM worker reads from inside the guest through the kata-agent.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/workerstats/activation.go#L65'>internal/workerstats/activation.go:65</a> NewActivation</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/workerstats/usage.go#L127'>internal/workerstats/usage.go:127</a> StartSampler</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/stats.go#L105'>cmd/ateworker-microvm/stats.go:105</a> GetWorkloadStats</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/stats.go#L148'>cmd/ateworker-microvm/stats.go:148</a> GetActiveWorkloadStats</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/stats.go#L167'>cmd/ateworker-microvm/stats.go:167</a> sweepUsage</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="cgroup" data-kind="shared">
+            <h3>cgroup (delegation and actor leaf)</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Delegates the pod's cgroup to the worker. Then each actor gets a leaf cgroup that caps its CPU and sets <code>memory.high</code>. The runtime processes start inside it through <code>SysProcAttr</code>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/cgroup/cgroup.go#L58'>internal/ateworker/cgroup/cgroup.go:58</a> Delegate</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/cgroup/actor.go#L46-L50'>internal/ateworker/cgroup/actor.go:46-50</a> OpenActorLeaf</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/cgroup/actor.go#L248-L249'>internal/ateworker/cgroup/actor.go:248-249</a> RemoveActorLeaf</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L500'>cmd/ateworker-microvm/run.go:500</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="actorlog" data-kind="shared">
+            <h3>actorlog</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Forwards container stdout and stderr to the pod log as JSON with actor labels, and emits lifecycle events such as "Actor starting" and "Actor checkpointed".</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/actorlog/logger.go#L95'>internal/actorlog/logger.go:95</a> EmitLifecycleLog</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/actorlog/logger.go#L124'>internal/actorlog/logger.go:124</a> WrapContainerLogs</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="shutdown" data-kind="binary">
+            <h3>graceful shutdown</h3>
+            <span class="badge b-binary">per binary</span>
+            <p>On SIGTERM the worker marks itself not ready and turns away new workloads with <code>Unavailable</code>. It waits for in-flight boots, restores and checkpoints, sends SIGTERM to every guest's workloads through the kata-agent, and escalates to SIGKILL after 30 minutes. Then it stops the gRPC server. A checkpoint that arrives during the drain is still served.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L270-L288'>cmd/ateworker-microvm/main.go:270-288</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/shutdown.go#L37-L44'>cmd/ateworker-microvm/shutdown.go:37-44</a> workloadGracePeriod</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/shutdown.go#L65-L68'>cmd/ateworker-microvm/shutdown.go:65-68</a> gracefulShutdown</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="memborrow" data-kind="shared">
+            <h3>memborrow (snapshot page-cache budget)</h3>
+            <span class="badge b-shared">shared</span>
+            <p>Lends snapshot writes the pod's free memory that no actor has booked, for their page cache. It holds back a new actor while the borrowed memory doesn't fit in what is still unbooked.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/memborrow/memborrow.go#L17-L19'>internal/ateworker/memborrow/memborrow.go:17-19</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/memborrow/memborrow.go#L105-L122'>internal/ateworker/memborrow/memborrow.go:105-122</a> Wait</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/snapshotborrow.go'>cmd/ateworker-microvm/snapshotborrow.go</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L293'>cmd/ateworker-microvm/run.go:293</a></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="box actor" data-group="actor">
+        <h2 class="title">Per actor: microVM processes and devices</h2>
+        <div class="comps">
+          <section class="cdef" data-id="mv_net" data-kind="runtime">
+            <h3>actor netns and tap</h3>
+            <span class="badge b-runtime">microVM</span>
+            <p>One namespace with no veth. The worker creates a tap device in it and hands it to cloud-hypervisor as a virtio-net device. The guest kernel's TCP/IP stack holds <code>169.254.17.2</code>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/net.go#L54'>cmd/ateworker-microvm/net.go:54</a> setupActorTap</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L546'>cmd/ateworker-microvm/run.go:546</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="mv_ch" data-kind="runtime">
+            <h3>cloud-hypervisor (VMM process)</h3>
+            <span class="badge b-runtime">microVM</span>
+            <p>A separate process the worker starts and drives over a REST API on a Unix socket: create, boot, pause, snapshot, restore and resume. Its vCPU threads run the guest. See <a href='runtime-processes.html'>How a worker runs its runtime processes</a>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/tree/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/internal/ch'>cmd/ateworker-microvm/internal/ch/</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L517'>cmd/ateworker-microvm/run.go:517</a> LaunchVMM</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L540'>cmd/ateworker-microvm/run.go:540</a> CreateVM</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L564'>cmd/ateworker-microvm/run.go:564</a> BootVM</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="mv_vfsd" data-kind="runtime">
+            <h3>virtiofsd and host rootfs overlay</h3>
+            <span class="badge b-runtime">microVM</span>
+            <p>Each container's rootfs is an overlay built on the host: the OCI bundle is the lower layer and a per-actor directory is the upper. One virtiofsd serves the overlays and the durable-dir and CSI volumes to the guest over virtio-fs. ROOTFS and MEMORY checkpoints tar the upper directory.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L505'>cmd/ateworker-microvm/run.go:505</a> stageMergedRootfs</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/rootfsupper.go'>cmd/ateworker-microvm/rootfsupper.go</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/durable.go'>cmd/ateworker-microvm/durable.go</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="mv_guest" data-kind="runtime">
+            <h3>guest Linux kernel and kata-agent</h3>
+            <span class="badge b-runtime">microVM</span>
+            <p>The guest boots the kata kernel and image from the sandbox assets. The worker dials the kata-agent over hybrid vsock and asks it to create the sandbox and start each container.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/tree/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/internal/kata'>cmd/ateworker-microvm/internal/kata/</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L579'>cmd/ateworker-microvm/run.go:579</a> dialAgentRetry</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L596'>cmd/ateworker-microvm/run.go:596</a> startActorContainers</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="mv_ctr" data-kind="runtime">
+            <h3>actor containers (in the guest)</h3>
+            <span class="badge b-runtime">microVM</span>
+            <p>One or more OCI containers inside the one guest, each with its own rootfs overlay. Their output streams back through the kata-agent into actorlog.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L942'>cmd/ateworker-microvm/run.go:942</a> startActorLogForwarding</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="mv_watch" data-kind="runtime">
+            <h3>watchVM (crash detection)</h3>
+            <span class="badge b-runtime">microVM</span>
+            <p>Waits for cloud-hypervisor or virtiofsd to exit. If nothing was stopping them, it tears the actor down and reports it crashed through WorkerSupport.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/crash.go#L40-L43'>cmd/ateworker-microvm/crash.go:40-43</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/crash.go#L81'>cmd/ateworker-microvm/crash.go:81</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="mv_stats" data-kind="runtime">
+            <h3>guest-agent stats</h3>
+            <span class="badge b-runtime">microVM</span>
+            <p>Reads the guest kernel's per-container cgroup numbers through the kata-agent. The worker doesn't use the host cgroup here, because it mostly counts the guest RAM cloud-hypervisor holds, which doesn't follow the workload's own usage.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/stats.go#L96-L100'>cmd/ateworker-microvm/stats.go:96-100</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/internal/agentstats/agentstats.go#L15-L23'>cmd/ateworker-microvm/internal/agentstats/agentstats.go:15-23</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L638'>cmd/ateworker-microvm/run.go:638</a></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+    <aside class="detail" id="detail"><h3>Pick a component</h3><p class="muted">Each box shows what it does and where it lives in the code.</p></aside>
+  </div>
+</section>
+
+<section id="seq">
+  <div class="bar" id="seqbar"></div>
+  <div class="bar"><button class="btn" id="prev">◀ Prev</button><button class="btn" id="next">Next ▶</button><span class="muted" id="stepinfo"></span></div>
+  <p class="muted">The map on the right lights up the components each step uses. Arrow keys also move between steps.</p>
+  <div class="row">
+    <div class="grow" id="seqLists">
+      <section>
+        <h2>Startup</h2>
+        <ol class="steps">
+          <li data-ids="pid1">If the worker is PID 1, the pid1 init re-executes it as a child.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L92'>cmd/ateworker-microvm/main.go:92</a></div></li>
+          <li data-ids="grpc atelet">Open the Unix socket that atelet dials. The gRPC server starts serving it at the end of startup.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L211-L216'>cmd/ateworker-microvm/main.go:211-216</a></div></li>
+          <li data-ids="cgroup">Delegate the pod's cgroup, so each actor can get its own leaf later.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L233'>cmd/ateworker-microvm/main.go:233</a></div></li>
+          <li data-ids="atunnel">Start atunnel: the HTTPS and CONNECT ingress listeners, the DNS relay and the egress proxy.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L237'>cmd/ateworker-microvm/main.go:237</a></div></li>
+          <li data-ids="stats">Start the usage sampler.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L254'>cmd/ateworker-microvm/main.go:254</a></div></li>
+          <li data-ids="shutdown">Install the SIGTERM handler for graceful shutdown.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L270-L288'>cmd/ateworker-microvm/main.go:270-288</a></div></li>
+          <li data-ids="register workersupport ateapi">Start registration in the background, through atelet's WorkerSupport service: get an epoch, report pod IPs and capacity, and report the sandbox runtimes. The readiness checks wait for both.
+            <div class="rt"><b>microVM detail</b>
+            The sandbox class is <code>microvm</code>. atelet adds the host CPU vendor and model to the runtime attributes.</div>
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L267-L268'>cmd/ateworker-microvm/main.go:267-268</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L296-L318'>cmd/ateworker-microvm/main.go:296-318</a></div></li>
+          <li data-ids="grpc register">Serve the Worker gRPC service. Until registration finishes, Run and Restore return <code>Unavailable</code>.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/main.go#L323'>cmd/ateworker-microvm/main.go:323</a></div></li>
+        </ol>
+      </section>
+      <section>
+        <h2>Run</h2>
+        <ol class="steps">
+          <li data-ids="atelet grpc">atelet resets the actor's directories, stages assets, builds OCI bundles, dials the worker and calls RunWorkload.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L929'>cmd/atelet/main.go:929</a></div></li>
+          <li data-ids="validation register">Validate the request, require a registered epoch, and check that the asset paths are in the actor's assets directory.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L238-L247'>cmd/ateworker-microvm/run.go:238-247</a></div></li>
+          <li data-ids="actorlock">Take the actor's lock, and add the call to the in-flight set. A draining worker refuses here.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L248-L256'>cmd/ateworker-microvm/run.go:248-256</a></div></li>
+          <li data-ids="atunnel hosted">Deactivate any stale ingress for the actor, and stop a VM left from an earlier attempt.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L258'>cmd/ateworker-microvm/run.go:258</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L278'>cmd/ateworker-microvm/run.go:278</a></div></li>
+          <li data-ids="hosted actornet"><code>hostActor</code>: admit the actor against <code>--max-actors</code> and build its network namespace.
+            <div class="rt"><b>microVM detail</b>
+            One namespace. The tap is built later, once the VM exists.</div>
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L282'>cmd/ateworker-microvm/run.go:282</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/hosted.go#L93'>cmd/ateworker-microvm/hosted.go:93</a></div></li>
+          <li data-ids="memborrow">Wait until borrowed snapshot memory fits, then cold-boot the actor.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L293-L297'>cmd/ateworker-microvm/run.go:293-297</a></div></li>
+          <li data-ids="atunnel">Prepare and activate egress before the guest runs.
+            <div class="rt"><b>microVM detail</b>
+            Guest TCP goes from the tap to the gateway, where nftables redirect it to atunnel.</div>
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L403'>cmd/ateworker-microvm/run.go:403</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L451'>cmd/ateworker-microvm/run.go:451</a></div></li>
+          <li data-ids="cgroup">Open the actor's cgroup leaf with its CPU and memory limits.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L500'>cmd/ateworker-microvm/run.go:500</a></div></li>
+          <li data-ids="mv_vfsd">Build each container's rootfs overlay on the host and start virtiofsd in the leaf.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L505'>cmd/ateworker-microvm/run.go:505</a></div></li>
+          <li data-ids="mv_ch mv_net">Start the VM: launch cloud-hypervisor in the leaf, create the VM, add the tap as a virtio-net device, and boot.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L517-L564'>cmd/ateworker-microvm/run.go:517-564</a></div></li>
+          <li data-ids="mv_guest mv_ctr">Dial the kata-agent over vsock, create the sandbox, and start each container.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L579'>cmd/ateworker-microvm/run.go:579</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L596'>cmd/ateworker-microvm/run.go:596</a></div></li>
+          <li data-ids="wakeup actornet">Wait for every wakeup probe to answer 200 through the actor's dialer.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L602'>cmd/ateworker-microvm/run.go:602</a></div></li>
+          <li data-ids="atunnel">Activate ingress: atunnel now routes the actor's requests through its dialer.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L616'>cmd/ateworker-microvm/run.go:616</a></div></li>
+          <li data-ids="mv_watch actorlog mv_stats stats">Start crash watching, log forwarding and guest stats. Return the epoch.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L621'>cmd/ateworker-microvm/run.go:621</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L629'>cmd/ateworker-microvm/run.go:629</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L638'>cmd/ateworker-microvm/run.go:638</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L302'>cmd/ateworker-microvm/run.go:302</a></div></li>
+        </ol>
+      </section>
+      <section>
+        <h2>Checkpoint</h2>
+        <ol class="steps">
+          <li data-ids="atelet grpc">atelet calls CheckpointWorkload with a fidelity: VOLUMES, ROOTFS or MEMORY.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L1111'>cmd/atelet/main.go:1111</a></div></li>
+          <li data-ids="validation actorlock">Validate, check that this runtime supports the fidelity, and take the actor's lock.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L74-L83'>cmd/ateworker-microvm/checkpoint.go:74-83</a></div></li>
+          <li data-ids="ckpt">If the actor is gone because this is a retry, answer from the completion marker.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L85-L90'>cmd/ateworker-microvm/checkpoint.go:85-90</a></div></li>
+          <li data-ids="ckpt actorlock">Detach from the caller's cancellation and add the call to the in-flight set. Checkpoints are served even while the worker drains.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L92-L94'>cmd/ateworker-microvm/checkpoint.go:92-94</a></div></li>
+          <li data-ids="atunnel">Deactivate ingress: cancel in-flight requests and wait for their handlers.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L118'>cmd/ateworker-microvm/checkpoint.go:118</a></div></li>
+          <li data-ids="validation">Check the request before touching the guest. A VOLUMES snapshot with no durable-dir or CSI volumes fails here.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L127-L147'>cmd/ateworker-microvm/checkpoint.go:127-147</a></div></li>
+          <li data-ids="stats mv_stats">Take a final stats reading while the guest can still answer.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L166'>cmd/ateworker-microvm/checkpoint.go:166</a></div></li>
+          <li data-ids="mv_ch">Pause the guest through cloud-hypervisor's API.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L171'>cmd/ateworker-microvm/checkpoint.go:171</a></div></li>
+          <li data-ids="">Empty <code>checkpoint_dir</code>.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L179'>cmd/ateworker-microvm/checkpoint.go:179</a></div></li>
+          <li data-ids="mv_ch mv_vfsd">Capture in parallel: the cloud-hypervisor snapshot (MEMORY only), the durable-dir tars, and the rootfs upper tars (ROOTFS and MEMORY).
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L209-L241'>cmd/ateworker-microvm/checkpoint.go:209-241</a></div></li>
+          <li data-ids="">List the files written. That list is what atelet ships.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L247'>cmd/ateworker-microvm/checkpoint.go:247</a></div></li>
+          <li data-ids="atunnel hosted cgroup actornet mv_ch mv_vfsd">Tear down: deactivate, stop cloud-hypervisor and virtiofsd, then remove the actor's network and cgroup leaf.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L257'>cmd/ateworker-microvm/checkpoint.go:257</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L574-L589'>cmd/ateworker-microvm/checkpoint.go:574-589</a></div></li>
+          <li data-ids="ckpt">Write the completion marker and return the file list.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L276'>cmd/ateworker-microvm/checkpoint.go:276</a></div></li>
+          <li data-ids="atelet objstore">atelet uploads the files (IMMEDIATE) or keeps them on the node (DEFERRED).
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L1146-L1175'>cmd/atelet/main.go:1146-1175</a></div></li>
+        </ol>
+      </section>
+      <section>
+        <h2>Restore</h2>
+        <ol class="steps">
+          <li data-ids="atelet objstore grpc">atelet places the snapshot files in <code>restore_dir</code> and calls RestoreWorkload.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L1877'>cmd/atelet/main.go:1877</a></div></li>
+          <li data-ids="validation register actorlock atunnel hosted">The same prologue as Run: validate, require the epoch, check the fidelity and asset paths, lock, add to in-flight, deactivate, end any previous activation.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L121-L169'>cmd/ateworker-microvm/restore.go:121-169</a></div></li>
+          <li data-ids="hosted actornet"><code>hostActor</code>. Only a MEMORY restore keeps the guest's CPU counters.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L171-L176'>cmd/ateworker-microvm/restore.go:171-176</a></div></li>
+          <li data-ids="memborrow mv_vfsd">Wait for borrowed memory, then untar the durable-dir volumes before anything can see them.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L187'>cmd/ateworker-microvm/restore.go:187</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L195'>cmd/ateworker-microvm/restore.go:195</a></div></li>
+          <li data-ids="">Restore by fidelity. ROOTFS and VOLUMES cold-boot like Run. ROOTFS first puts the rootfs upper back.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L200-L235'>cmd/ateworker-microvm/restore.go:200-235</a></div></li>
+          <li data-ids="mv_net mv_ch">MEMORY: build fresh taps, launch cloud-hypervisor, restore from <code>restore_dir</code> with the tap file descriptors, and resume.
+            <div class="rt"><b>microVM detail</b>
+            The memory mode is <code>OnDemand</code>, which faults pages in as the guest touches them, or <code>Copy</code>, which reads them up front. The worker picks <code>Copy</code> on cloud-hypervisor versions that prefault every page anyway <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L48-L70'>cmd/ateworker-microvm/restore.go:48-70</a>.</div>
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L378'>cmd/ateworker-microvm/restore.go:378</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L393'>cmd/ateworker-microvm/restore.go:393</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L419'>cmd/ateworker-microvm/restore.go:419</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L432'>cmd/ateworker-microvm/restore.go:432</a></div></li>
+          <li data-ids="mv_guest">MEMORY: dial the kata-agent again and reseed the guest's random number generator with fresh entropy, so clones of one snapshot diverge. The reseed runs just after resume, so a workload that reads randomness in its first instants can still see the snapshot's state.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L440'>cmd/ateworker-microvm/restore.go:440</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L458-L460'>cmd/ateworker-microvm/restore.go:458-460</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L473'>cmd/ateworker-microvm/restore.go:473</a></div></li>
+          <li data-ids="wakeup atunnel mv_watch">Wait for wakeup probes, activate ingress and start watching. Return the epoch.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L482'>cmd/ateworker-microvm/restore.go:482</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L543'>cmd/ateworker-microvm/restore.go:543</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L548'>cmd/ateworker-microvm/restore.go:548</a></div></li>
+        </ol>
+      </section>
+      <section>
+        <h2>Terminate</h2>
+        <ol class="steps">
+          <li data-ids="atelet grpc">atelet calls TerminateWorkload. No snapshot is taken.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L2158'>cmd/atelet/main.go:2158</a></div></li>
+          <li data-ids="validation actorlock stats">Validate, lock, and take a final stats reading.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L527-L540'>cmd/ateworker-microvm/checkpoint.go:527-540</a></div></li>
+          <li data-ids="atunnel hosted cgroup actornet"><code>terminateWorkload</code>: deactivate ingress and egress, tear down the VM, then unhost the actor.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L574-L589'>cmd/ateworker-microvm/checkpoint.go:574-589</a></div></li>
+          <li data-ids="mv_guest mv_ch mv_vfsd">Teardown closes the kata-agent connection, stops cloud-hypervisor and then virtiofsd, and unmounts the overlays.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/checkpoint.go#L466-L523'>cmd/ateworker-microvm/checkpoint.go:466-523</a></div></li>
+        </ol>
+      </section>
+      <section>
+        <h2>Crash</h2>
+        <ol class="steps">
+          <li data-ids="mv_watch mv_ch mv_vfsd">cloud-hypervisor or virtiofsd exits while nothing is stopping it.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/crash.go#L43-L53'>cmd/ateworker-microvm/crash.go:43-53</a></div></li>
+          <li data-ids="actorlock hosted atunnel cgroup">Take the actor's lock and tear down like Terminate.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/crash.go#L63-L74'>cmd/ateworker-microvm/crash.go:63-74</a></div></li>
+          <li data-ids="register workersupport ateapi">Release the lock, then report the actor crashed through WorkerSupport. The report retries for up to 5 minutes.
+            <div class="where cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/crash.go#L30-L31'>cmd/ateworker-microvm/crash.go:30-31</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/crash.go#L75-L84'>cmd/ateworker-microvm/crash.go:75-84</a></div></li>
+        </ol>
+      </section>
+    </div>
+    <div class="minimap" id="minimap"></div>
+  </div>
+</section>
+
+<section id="net">
+  <h2>Per-actor network topologies</h2>
+  <p>Both workers build the actor's network with <code>actornet.SetupSandboxNetwork</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L78-L84'>internal/ateworker/actornet/sandbox.go:78-84</a>. The sandbox always has the address <code>169.254.17.2</code>, and its default gateway is <code>169.254.17.1</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/net.go#L29-L31'>internal/ateworker/actornet/net.go:29-31</a>. See <a href="egress.html">How an actor reaches the network</a> for what happens next. At the gateway, nftables redirect IPv4 TCP that leaves the actor's /30 to atunnel's egress listener <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L342-L362'>internal/ateworker/actornet/sandbox.go:342-362</a>. Traffic within the /30 passes, so DNS reaches atunnel's relay at the gateway. Other link-local destinations, and non-TCP IPv4 traffic leaving the /30, are rejected <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L303-L338'>internal/ateworker/actornet/sandbox.go:303-338</a>.</p>
+  <div class="row">
+    <div class="grow">
+<h3>gVisor: <code>Veth: true</code>, two namespaces <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-gvisor/hosted.go#L114-L119'>cmd/ateworker-gvisor/hosted.go:114-119</a></h3>
+<figure>
+<div class="figwrap" data-hint="Scroll the diagram sideways to see all of it."><svg class="fig" viewBox="0 0 900 290" style="min-width:640px" role="img" aria-labelledby="gv-cap">
+  <defs>
+    <marker id="gv-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="gv-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="box f-panel" x="20" y="24" width="360" height="246" rx="10"/>
+  <text class="t" x="40" y="48">gateway netns</text>
+  <rect class="box f-pod" x="40" y="74" width="210" height="40" rx="8"/><text class="t" x="145.0" y="99.0" text-anchor="middle">atunnel ingress dialer</text>
+  <rect class="box f-pod" x="40" y="124" width="210" height="40" rx="8"/><text class="t" x="145.0" y="149.0" text-anchor="middle">DNS relay</text>
+  <rect class="box f-pod" x="40" y="174" width="210" height="40" rx="8"/><text class="t" x="145.0" y="199.0" text-anchor="middle">nftables egress redirect</text>
+  <rect class="box f-chip" x="262" y="124" width="110" height="40" rx="8"/><text class="t" x="317.0" y="149.0" text-anchor="middle">169.254.17.1</text>
+  <rect class="box f-panel" x="520" y="24" width="360" height="246" rx="10"/>
+  <text class="t" x="540" y="48">actor netns</text>
+  <rect class="box f-chip" x="528" y="124" width="110" height="40" rx="8"/><text class="t" x="583.0" y="140.0" text-anchor="middle">eth0</text><text class="s" x="583.0" y="158.0" text-anchor="middle">169.254.17.2</text>
+  <rect class="box f-actor" x="660" y="74" width="200" height="180" rx="8"/><text class="t" x="760.0" y="140" text-anchor="middle">runsc sandbox</text>
+  <text class="s" x="760" y="162" text-anchor="middle">gVisor's own network stack</text>
+  <text class="s" x="760" y="178" text-anchor="middle">claims every interface here</text>
+  <line class="link" x1="372" y1="144" x2="528" y2="144"/>
+  <text class="e" x="450" y="136" text-anchor="middle">veth pair</text>
+  <line class="edge" x1="250" y1="94" x2="656" y2="94" marker-end="url(#gv-ah)"/>
+  <text class="s" x="450" y="70" text-anchor="middle">ingress dials</text>
+  <text class="s" x="450" y="85" text-anchor="middle">169.254.17.2</text>
+  <line class="edge" x1="656" y1="194" x2="254" y2="194" marker-end="url(#gv-ah)"/>
+  <text class="s" x="450" y="212" text-anchor="middle">outbound TCP,</text>
+  <text class="s" x="450" y="227" text-anchor="middle">redirected to atunnel</text>
+</svg></div>
+<figcaption id="gv-cap">gVisor uses two network namespaces joined by a veth pair. The gateway namespace holds 169.254.17.1, atunnel's ingress dialer, the DNS relay and the nftables egress redirect. The actor namespace holds eth0 at 169.254.17.2, which runsc's own network stack claims.</figcaption>
+</figure>
+<h3>microVM: no veth, one namespace <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/hosted.go#L92-L97'>cmd/ateworker-microvm/hosted.go:92-97</a></h3>
+<figure>
+<div class="figwrap" data-hint="Scroll the diagram sideways to see all of it."><svg class="fig" viewBox="0 0 900 290" style="min-width:640px" role="img" aria-labelledby="mv-cap">
+  <defs>
+    <marker id="mv-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="mv-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="box f-panel" x="20" y="24" width="520" height="246" rx="10"/>
+  <text class="t" x="40" y="48">actor netns</text>
+  <text class="s" x="132" y="48">also the gateway namespace</text>
+  <rect class="box f-pod" x="40" y="74" width="230" height="40" rx="8"/><text class="t" x="155.0" y="99.0" text-anchor="middle">atunnel ingress dialer</text>
+  <rect class="box f-pod" x="40" y="124" width="230" height="40" rx="8"/><text class="t" x="155.0" y="149.0" text-anchor="middle">DNS relay</text>
+  <rect class="box f-pod" x="40" y="174" width="230" height="40" rx="8"/><text class="t" x="155.0" y="199.0" text-anchor="middle">nftables egress redirect</text>
+  <rect class="box f-chip" x="380" y="114" width="140" height="60" rx="8"/><text class="t" x="450.0" y="140.0" text-anchor="middle">tap0_kata</text><text class="s" x="450.0" y="158.0" text-anchor="middle">169.254.17.1, gateway</text>
+  <rect class="box f-actor" x="620" y="24" width="260" height="246" rx="10"/>
+  <text class="t" x="750" y="48" text-anchor="middle">guest VM</text>
+  <text class="s" x="750" y="66" text-anchor="middle">run by cloud-hypervisor</text>
+  <rect class="box f-chip" x="640" y="114" width="130" height="60" rx="8"/><text class="t" x="705.0" y="140.0" text-anchor="middle">eth0</text><text class="s" x="705.0" y="158.0" text-anchor="middle">169.254.17.2</text>
+  <text class="s" x="750" y="230" text-anchor="middle">The guest Linux kernel has</text>
+  <text class="s" x="750" y="246" text-anchor="middle">its own TCP/IP stack.</text>
+  <line class="link" x1="520" y1="144" x2="640" y2="144"/>
+  <text class="e" x="580" y="136" text-anchor="middle">virtio-net</text>
+  <line class="edge" x1="270" y1="94" x2="616" y2="94" marker-end="url(#mv-ah)"/>
+  <text class="s" x="440" y="86" text-anchor="middle">ingress dials 169.254.17.2</text>
+  <line class="edge" x1="616" y1="204" x2="274" y2="204" marker-end="url(#mv-ah)"/>
+  <text class="s" x="440" y="222" text-anchor="middle">outbound TCP, redirected to atunnel</text>
+</svg></div>
+<figcaption id="mv-cap">The microVM uses one network namespace. It holds atunnel's ingress dialer, the DNS relay, the nftables egress redirect and the tap device tap0_kata at 169.254.17.1. cloud-hypervisor connects the tap to the guest as a virtio-net device, and the guest kernel holds 169.254.17.2.</figcaption>
+</figure>
+<p class="muted">The two-namespace shape exists because gVisor takes over every interface in its namespace. A TODO plans to move gVisor to the single-namespace shape once runsc can be given one interface <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L40-L56'>internal/ateworker/actornet/sandbox.go:40-56</a>.</p>
+    </div>
+    <aside class="detail">
+      <h3>How each runtime joins the namespace</h3>
+      <ul>
+        <li>The namespace is a named one at <code>/run/netns/worker-actor:&lt;uid&gt;</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/nodepath/nodepath.go#L124-L131'>internal/nodepath/nodepath.go:124-131</a>.</li>
+        <li><b>gVisor</b>: the worker enters the namespace only to set the actor's address and route <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L231-L246'>internal/ateworker/actornet/sandbox.go:231-246</a>. The OCI spec names the namespace by path, and runsc joins it <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ocispec/ocispec.go#L91-L100'>internal/ocispec/ocispec.go:91-100</a>.</li>
+        <li><b>microVM</b>: the worker creates the tap inside the namespace with <code>netns.Do</code>, which runs a function on an OS thread switched into the namespace <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/netns/netns.go#L113-L114'>internal/netns/netns.go:113-114</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/net.go#L52-L58'>cmd/ateworker-microvm/net.go:52-58</a>. It then passes the tap's file descriptors to cloud-hypervisor over the API socket <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L544-L561'>cmd/ateworker-microvm/run.go:544-561</a>.</li>
+        <li>The ingress dialer always connects from the gateway namespace <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L603-L605'>internal/ateworker/actornet/sandbox.go:603-605</a>.</li>
+      </ul>
+    </aside>
+  </div>
+</section>
+
+<section id="glossary">
+  <h2>Glossary</h2>
+  <dl id="glossList">
+    <dt>Actor</dt><dd>A long-lived application identity (atespace, name, UID). It is usually suspended as a snapshot, and runs on a worker only while active.</dd>
+    <dt>Worker</dt><dd>A pre-warmed Kubernetes pod running one worker binary, <code>ateworker-gvisor</code> or <code>ateworker-microvm</code>. It hosts up to <code>--max-actors</code> actors.</dd>
+    <dt>atelet</dt><dd>The per-node DaemonSet. It prepares the node side of each lifecycle call and calls the worker.</dd>
+    <dt>Worker epoch</dt><dd>A number a worker process gets when it registers. It reports the epoch with each workload it starts, so the control plane can tell which process ran it.</dd>
+    <dt>ActorDirs</dt><dd>The per-actor directories atelet prepares and passes in every lifecycle request. See <a href='runtime-boundary.html#dirs'>The runtime boundary</a>.</dd>
+    <dt>Snapshot fidelity</dt><dd>What a checkpoint captures: VOLUMES (durable-dir volumes), ROOTFS (plus container filesystem changes) or MEMORY (plus the running guest).</dd>
+    <dt>Activation</dt><dd>One run of an actor on a worker, from Run or Restore until Checkpoint, Terminate or a crash.</dd>
+    <dt>hostedActor</dt><dd>The worker's in-memory record of an actor it hosts.</dd>
+    <dt>Network namespace</dt><dd>A Linux kernel feature that gives a process its own interfaces, routes and sockets. Each actor gets its own.</dd>
+    <dt>veth, tap</dt><dd>A veth pair is a virtual cable between two namespaces. A tap is a virtual network card whose other end is a process, here the VMM.</dd>
+    <dt>cgroup leaf</dt><dd>A per-actor control group with CPU and memory limits. The runtime's host processes run inside it.</dd>
+    <dt>VMM</dt><dd>Virtual machine monitor: the host process that runs a VM. Here it is cloud-hypervisor.</dd>
+    <dt>virtio-fs, virtiofsd</dt><dd>virtio-fs shares a host directory with a VM. virtiofsd is the host-side server process.</dd>
+    <dt>kata-agent, vsock</dt><dd>The kata-agent runs inside the guest and creates containers. The worker reaches it over a VM socket (vsock).</dd>
+    <dt>Wakeup probe</dt><dd>An HTTP GET a container declares. The worker waits for it to answer 200 before it sends the actor traffic.</dd>
+  </dl>
+</section>
+
+</main>
+<footer>
+  <p>This is an unofficial guide. It is not Agent Substrate project documentation. See the <a href="https://github.com/agent-substrate/substrate">Substrate repository</a> and the <a href="https://ate.dev/docs/">Substrate docs</a>.</p>
+  <p>Verified against <a href="https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4"><code>dee4d2c</code></a> (2026-12-01). Code links are pinned to that commit. Licensed under Apache-2.0.</p>
+</footer>
+<script src="site.js?v=f70b0b79"></script>
+<script>
+const kindColor = { shared: "var(--shared)", binary: "var(--binary)", runtime: "var(--runtime)", na: "var(--na)" };
+
+// The component map is in the page: one .box per group, one .cdef per
+// component. setupComponentMap swaps each .cdef for a button.
+const { groups: MAP, button: compEl } = setupComponentMap({
+  root: document.getElementById("mapRoot"),
+  detail: document.getElementById("detail"),
+  colors: kindColor,
+});
+
+function renderMinimap(root) {
+  for (const g of MAP) {
+    const box = document.createElement("div");
+    box.className = "box " + g.group;
+    box.innerHTML = `<div class="title">${g.title}</div>`;
+    const comps = document.createElement("div");
+    comps.className = "comps";
+    g.ids.forEach(id => comps.appendChild(compEl(id, true)));
+    box.appendChild(comps);
+    root.appendChild(box);
+  }
+}
+
+// Each sequence is a section with a heading and a list. Each step lists the
+// components it uses in data-ids.
+const SEQ = [...document.querySelectorAll("#seqLists > section")].map(sec => ({
+  sec,
+  name: sec.querySelector("h2").textContent,
+  items: [...sec.querySelectorAll("li")],
+}));
+let seq = SEQ.find(q => q.name === "Run");
+const stepper = setupStepper({
+  count: () => seq.items.length,
+  prev: document.getElementById("prev"),
+  next: document.getElementById("next"),
+  info: document.getElementById("stepinfo"),
+  label: () => seq.name,
+  render(i) {
+    SEQ.forEach(q => { q.sec.hidden = q !== seq; });
+    document.querySelectorAll("#seqLists li.cur").forEach(li => li.classList.remove("cur"));
+    const cur = seq.items[i];
+    cur.classList.add("cur");
+    const ids = new Set(cur.dataset.ids.split(" "));
+    document.querySelectorAll("#minimap .comp").forEach(e => e.classList.toggle("lit", ids.has(e.dataset.id)));
+    if (document.getElementById("seq").classList.contains("active") && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+  },
+});
+for (const q of SEQ) {
+  q.sec.querySelector("h2").hidden = true;
+  q.sec.querySelector("ol").classList.add("live");
+  q.items.forEach((li, k) => li.addEventListener("click", e => { if (!e.target.closest("a")) stepper.go(k); }));
+}
+
+function renderSeqBar() {
+  const bar = document.getElementById("seqbar");
+  bar.innerHTML = "";
+  for (const q of SEQ) {
+    const b = document.createElement("button");
+    b.className = "btn" + (q === seq ? " active" : "");
+    b.textContent = q.name;
+    b.addEventListener("click", () => { seq = q; renderSeqBar(); stepper.reset(); });
+    bar.appendChild(b);
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (!document.getElementById("seq").classList.contains("active")) return;
+  if (e.key === "ArrowRight") document.getElementById("next").click();
+  if (e.key === "ArrowLeft") document.getElementById("prev").click();
+});
+
+renderMinimap(document.getElementById("minimap"));
+renderSeqBar();
+stepper.draw();
+setupTabs(id => { if (id === "seq") stepper.draw(); });
+</script>
+</body>
+</html>
