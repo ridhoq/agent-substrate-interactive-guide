@@ -6,7 +6,7 @@
 <title>The runtime boundary · Agent Substrate interactive guide</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=7ca081d4">
+<link rel="stylesheet" href="style.css?v=9081a885">
 </head>
 <body>
 <header>
@@ -27,9 +27,8 @@
 <section id="roles" class="active">
   <h2>Three roles, two interfaces</h2>
   <p>Agent Substrate runs on Kubernetes. It maps many mostly idle <b>actors</b> onto a smaller set of ready <b>workers</b>, which are pods. The control plane starts and stops actors without creating pods, so Kubernetes is not on the critical path.</p>
-<p class="muted narrow-only">Scroll the diagram sideways to see all of it.</p>
-<div class="figwrap"><svg class="fig" viewBox="0 0 900 420" style="min-width:640px" role="img" aria-labelledby="roles-title">
-  <title id="roles-title">ate-api-server calls the Atelet service on each node. atelet calls the worker pod over ateworkerpb.Worker on a Unix socket, and the worker calls back through WorkerSupport. The worker pod starts, snapshots and stops a sandbox for each actor it hosts.</title>
+<figure>
+<div class="figwrap" data-hint="Scroll the diagram sideways to see all of it."><svg class="fig" viewBox="0 0 900 420" style="min-width:640px" role="img" aria-labelledby="roles-cap">
   <defs>
     <marker id="rb-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
     <marker id="rb-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
@@ -58,6 +57,8 @@
   <text class="s" x="632" y="170">crash and suspend reports,</text>
   <text class="s" x="632" y="185">egress policy, certificates</text>
 </svg></div>
+<figcaption id="roles-cap">ate-api-server calls the Atelet service on each node. atelet calls the worker pod over ateworkerpb.Worker on a Unix socket, and the worker calls back through WorkerSupport. The worker pod starts, snapshots and stops a sandbox for each actor it hosts.</figcaption>
+</figure>
   <p class="muted">Services: <code>Atelet</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L462'>internal/proto/ateletpb/atelet.proto:462</a>, <code>Worker</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateworkerpb/ateworker.proto#L34'>internal/proto/ateworkerpb/ateworker.proto:34</a>, <code>WorkerSupport</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L27'>internal/proto/ateletpb/atelet.proto:27</a>.</p>
   <div class="cards">
     <div class="card"><h4>Actor</h4>A long-lived application, named by atespace, name and UID, and created from an ActorTemplate. It is usually suspended as a snapshot, and runs on a worker only while it is active.</div>
@@ -189,7 +190,7 @@
   <p>This is an unofficial guide. It is not Agent Substrate project documentation. See the <a href="https://github.com/agent-substrate/substrate">Substrate repository</a> and the <a href="https://ate.dev/docs/">Substrate docs</a>.</p>
   <p>Verified against <a href="https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4"><code>dee4d2c</code></a> (2026-12-01). Code links are pinned to that commit. Licensed under Apache-2.0.</p>
 </footer>
-<script src="site.js?v=aad3f0e4"></script>
+<script src="site.js?v=01242a72"></script>
 <script>setupTabs();</script>
 </body>
 </html>
