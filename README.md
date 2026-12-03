@@ -6,7 +6,7 @@ The pages are in four topic groups: Start here, Follow the traffic, Inside the c
 
 This is an unofficial guide. It is not Agent Substrate project documentation. For that, see the [Substrate repository](https://github.com/agent-substrate/substrate) and the [Substrate docs](https://ate.dev/docs/).
 
-Every code link is pinned to commit [`dee4d2c`](https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4) (2026-12-01), and the pages were checked against it.
+Every code link is pinned to commit [`dee4d2c`](https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4) (2026-12-01), and the pages were checked against it. A link to lines ends in `#L<a>` or `#L<a>-L<b>`, matching its `path:<a>-<b>` label, so GitHub highlights them. GitHub renders Markdown and ignores line anchors there, so a line link to a `.md` file also needs `?plain=1`, as in `docs/guides/postgres.md?plain=1#L32-L38`.
 
 ## Preview
 
@@ -28,7 +28,7 @@ Pages have no numbers. To add a page, put its card under one group on `index.htm
 
 ## Test
 
-`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve and code links are pinned. It also reads each page without running scripts and checks that its content is in the HTML, and that `docs/llms.txt` links every page. It checks that no title, breadcrumb or index card carries a page number, that each page is in exactly one group on the index page and its breadcrumb names that group, and that every "Read first" link resolves.
+`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve, code links are pinned, and line links highlight their lines. It also reads each page without running scripts and checks that its content is in the HTML, and that `docs/llms.txt` links every page. It checks that no title, breadcrumb or index card carries a page number, that each page is in exactly one group on the index page and its breadcrumb names that group, and that every "Read first" link resolves.
 
 Pages link `style.css` and `site.js` with a `?v=` content hash, so browsers that cached an old copy fetch the new one. After you change either file, run `npm run bump` to update the hash on every page. `npm test` fails if a hash is stale, and the Test workflow runs it on every pull request.
 

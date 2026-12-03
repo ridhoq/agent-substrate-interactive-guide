@@ -41,12 +41,37 @@ function click(el) {
 // External links must be on the allow list and citations pinned. Internal
 // links must resolve to a file; fragments are checked at the end.
 const internalFrags = [];
+// A citation to lines must open GitHub with those lines highlighted. Its label
+// ends in :<a> or :<a>-<b>, and the href must end in the matching #L<a> or
+// #L<a>-L<b>. GitHub renders Markdown files and ignores line anchors there,
+// so a line link to one needs ?plain=1 to show the source.
+const RENDERED = /\.(md|markdown|mdx|rst|adoc)$/i;
+function checkLineAnchor(page, href, label) {
+  const url = new URL(href);
+  const lines = label.match(/:(\d+)(?:-(\d+))?$/);
+  const anchor = url.hash.match(/^#L(\d+)(?:-L(\d+))?$/);
+  if (lines) {
+    check(anchor && anchor[1] === lines[1] && anchor[2] === lines[2],
+      `${page}: citation "${label}" must link to #L${lines[1]}${lines[2] ? `-L${lines[2]}` : ""}: ${href}`);
+  }
+  if (url.hash) {
+    check(anchor, `${page}: citation anchor must be #L<a> or #L<a>-L<b>: ${href}`);
+    if (anchor && anchor[2]) check(+anchor[2] > +anchor[1], `${page}: citation range must end after it starts: ${href}`);
+    if (RENDERED.test(url.pathname)) {
+      check(url.searchParams.get("plain") === "1", `${page}: line link to a rendered file needs ?plain=1: ${href}`);
+    }
+  }
+}
+
 function checkLinks(page, doc) {
   for (const a of doc.querySelectorAll("a[href]")) {
     const href = a.getAttribute("href");
     if (/^https?:/.test(href)) {
       check(ALLOWED_EXTERNAL.some(p => href.startsWith(p)), `${page}: external link not allowed: ${href}`);
-      if (a.classList.contains("cite")) check(href.includes(SHA), `${page}: citation not pinned: ${href}`);
+      if (a.classList.contains("cite")) {
+        check(href.includes(SHA), `${page}: citation not pinned: ${href}`);
+        checkLineAnchor(page, href, a.textContent);
+      }
       continue;
     }
     const [file, frag] = href.split("#");
