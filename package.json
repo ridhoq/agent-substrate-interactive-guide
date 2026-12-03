@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "test": "node test/smoke.mjs"
+    "test": "node test/smoke.mjs",
+    "bump": "node tools/bump-assets.mjs"
   },
   "devDependencies": {
     "jsdom": "^24.1.3"

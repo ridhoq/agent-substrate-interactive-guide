@@ -1,5 +1,6 @@
 // Smoke test for docs/: loads every page in jsdom, fails on script errors,
 // exercises every tab, step-through and component button, and checks links.
+// It also reads each page without scripts, and checks docs/llms.txt.
 import { JSDOM, VirtualConsole } from "jsdom";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -56,6 +57,99 @@ function checkLinks(page, doc) {
 }
 
 const tabIds = {};
+
+// Agents often read a page as text, without running its scripts. All content
+// must be in the HTML; scripts only read it to draw the interactive views.
+const SEQUENCES = {
+  "request-path.html": { "": 11 },
+  "egress.html": { "": 15 },
+  "worker-components.html": { Startup: 8, Run: 14, Checkpoint: 14, Restore: 8, Terminate: 4, Crash: 3 },
+  "runtime-processes.html": { Run: 7, Checkpoint: 5, Restore: 5, Terminate: 2, Crash: 3 },
+};
+const PHRASES = {
+  "request-path.html": ["Envoy's ext_proc filter hands the request headers", "X-Ate-Assignment-Stale"],
+  "egress.html": ["SO_ORIGINAL_DST", "the relay answers NXDOMAIN"],
+  "worker-components.html": ["MintActorCertificate, AcquireWorkerEpoch", "Delegate the pod's cgroup", "Snapshot fidelity", "memborrow (snapshot page-cache budget)"],
+  "runtime-processes.html": ["2. Launch in two phases", "watchVM", "PUT /api/v1/vm.restore + tap fds", "The VM comes back paused."],
+};
+function checkNoScript(page, html) {
+  const doc = new JSDOM(html).window.document;
+  for (const s of doc.querySelectorAll("script")) {
+    check(!s.textContent.includes("href="), `${page}: inline script holds linked content`);
+    s.remove();
+  }
+  const text = doc.body.textContent.replace(/\s+/g, " ");
+  for (const p of PHRASES[page] || []) check(text.includes(p), `${page}: no-JS text lacks "${p}"`);
+  check(!text.includes("Scroll the diagram"), `${page}: narrow-screen hint is page text`);
+
+  // Static diagrams carry a visible caption that also labels the SVG.
+  for (const svg of doc.querySelectorAll("svg.fig")) {
+    const cap = svg.closest("figure")?.querySelector("figcaption");
+    check(cap && cap.textContent.trim().length > 20, `${page}: diagram without a caption`);
+    check(cap && svg.getAttribute("aria-labelledby") === cap.id, `${page}: diagram not labelled by its caption`);
+  }
+
+  // Each sequence is a list of steps, under a heading when a page has several.
+  const want = SEQUENCES[page];
+  if (want) {
+    const lists = Object.keys(want).length > 1
+      ? [...doc.querySelectorAll("#seqLists > section, #walkLists > section")].map(s => [s.querySelector("h2, h3").textContent, s.querySelectorAll("li")])
+      : [["", doc.querySelectorAll("#steps > li")]];
+    check(JSON.stringify(lists.map(([name]) => name)) === JSON.stringify(Object.keys(want)), `${page}: sequences ${lists.map(([n]) => n)}`);
+    for (const [name, items] of lists) {
+      check(items.length === want[name], `${page}: ${name || "sequence"} has ${items.length} steps, want ${want[name]}`);
+      for (const li of items) {
+        check(li.textContent.trim().length > 10, `${page}: ${name} has an empty step`);
+        if (page !== "worker-components.html") {
+          check(li.dataset.from && li.dataset.to, `${page}: ${name} step without data-from and data-to`);
+          check(li.dataset.label || li.querySelector(".label"), `${page}: ${name} step without a label`);
+        }
+      }
+    }
+  }
+
+  if (page === "worker-components.html") {
+    const comps = doc.querySelectorAll("#mapRoot .cdef");
+    check(comps.length === 27, `${page}: ${comps.length} components`);
+    const ids = new Set([...comps].map(c => c.dataset.id));
+    for (const c of comps) {
+      check(c.querySelector("h3")?.textContent && c.querySelector("p")?.textContent, `${page}: component ${c.dataset.id} lacks a name or description`);
+      check(c.querySelectorAll("ul a.cite").length > 0, `${page}: component ${c.dataset.id} has no code link`);
+      check(["shared", "binary", "runtime", "na"].includes(c.dataset.kind), `${page}: component ${c.dataset.id} kind ${c.dataset.kind}`);
+      check(c.closest(".box[data-group]"), `${page}: component ${c.dataset.id} has no group`);
+    }
+    for (const li of doc.querySelectorAll("#seqLists li")) {
+      for (const id of li.dataset.ids.split(" ").filter(Boolean)) check(ids.has(id), `${page}: step names unknown component ${id}`);
+    }
+    const terms = doc.querySelectorAll("#glossList > dt");
+    check(terms.length === 15 && doc.querySelectorAll("#glossList > dd").length === 15, `${page}: glossary has ${terms.length} terms`);
+  }
+  if (page === "runtime-processes.html") {
+    const ideas = [...doc.querySelectorAll("#ideaList > .concept > h3")].map(h => h.textContent);
+    check(ideas.length === 8 && ideas.every((t, k) => t.startsWith(`${k + 1}. `)), `${page}: ideas ${ideas}`);
+  }
+}
+
+// llms.txt lists every page with an absolute link.
+{
+  const BASE = "https://ridhoq.github.io/agent-substrate-interactive-guide/";
+  const path = join(DOCS, "llms.txt");
+  check(existsSync(path), "docs/llms.txt is missing");
+  if (existsSync(path)) {
+    const txt = readFileSync(path, "utf8");
+    check(/^# \S/.test(txt), "llms.txt: no H1");
+    check(txt.includes(SHA), "llms.txt: no pinned commit");
+    check(!txt.includes("\u2014"), "llms.txt: em-dash");
+    const linked = new Set();
+    for (const [, url] of txt.matchAll(/\]\(([^)]+)\)/g)) {
+      if (!url.startsWith(BASE)) continue;
+      const file = url.slice(BASE.length) || "index.html";
+      check(existsSync(join(DOCS, file)), `llms.txt: broken link ${url}`);
+      linked.add(file);
+    }
+    for (const page of readdirSync(DOCS).filter(f => f.endsWith(".html"))) check(linked.has(page), `llms.txt: no link to ${page}`);
+  }
+}
 for (const page of readdirSync(DOCS).filter(f => f.endsWith(".html"))) {
   try {
     await checkPage(page);
@@ -75,7 +169,7 @@ async function checkPage(page) {
   for (const asset of ["style.css", "site.js"]) {
     const want = createHash("sha256").update(readFileSync(join(DOCS, asset))).digest("hex").slice(0, 8);
     for (const m of html.matchAll(new RegExp(`(?:href|src)="${asset.replace(".", "\\.")}(\\?v=[0-9a-f]+)?"`, "g"))) {
-      check(m[1] === `?v=${want}`, `${page}: ${asset} must be linked as ${asset}?v=${want}`);
+      check(m[1] === `?v=${want}`, `${page}: ${asset} must be linked as ${asset}?v=${want}; run npm run bump`);
     }
   }
   for (const rel of ["icon", "apple-touch-icon"]) {
@@ -84,6 +178,7 @@ async function checkPage(page) {
   }
   check(html.includes("unofficial guide"), `${page}: no unofficial footer`);
   check(html.includes(`commit/${SHA}`), `${page}: no verified-against note`);
+  checkNoScript(page, html);
 
   const { doc, errors, dom } = await load(page);
   checkLinks(page, doc);
@@ -124,8 +219,11 @@ async function checkPage(page) {
       check(next.disabled, `${label}: next enabled at end`);
       for (let k = 1; k < total; k++) click(prev);
       check(info.textContent.includes(`step 1 of ${total}`), `${label}: did not return to step 1`);
-      // Steps are list items, or only the diagram's arrows when a page has no list.
-      const items = () => doc.querySelector(".steps") ? doc.querySelectorAll(".steps li") : doc.querySelectorAll("svg.seq .msg");
+      // Steps are the items of the visible list, or only the diagram's arrows
+      // when a page has no list. Lists of other sequences are hidden.
+      const items = () => doc.querySelector(".steps")
+        ? [...doc.querySelectorAll(".steps li")].filter(li => !li.closest("[hidden]"))
+        : doc.querySelectorAll("svg.seq .msg");
       let lit = 0;
       for (let k = 0; k < total; k++) {
         click(items()[k]);

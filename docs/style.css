@@ -47,12 +47,13 @@ details > div { margin-top: 8px; }
 dl { display: grid; grid-template-columns: 210px 1fr; gap: 6px 16px; max-width: 1100px; }
 dt { font-weight: 600; } dd { margin: 0; color: #c9d1d9; }
 .bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
-.steps { list-style: none; padding: 0; margin: 0; max-width: 1000px; }
-.steps li { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel); cursor: pointer; }
+.steps { list-style: none; padding: 0; margin: 0; max-width: 1000px; counter-reset: step; }
+.steps li { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel); counter-increment: step; }
+.steps li::before { content: counter(step) "."; display: inline-block; width: 22px; color: var(--muted); }
+.steps.live li { cursor: pointer; }
 .steps li.cur { border-color: var(--hl); background: #2a2718; }
-.steps li .n { display: inline-block; width: 22px; color: var(--muted); }
-.steps li .extra { display: none; margin-top: 6px; color: #c9d1d9; }
-.steps li.cur .extra { display: block; }
+.steps li .extra { margin-top: 6px; color: #c9d1d9; }
+.steps.live li:not(.cur) .extra { display: none; }
 .steps li .rt { margin-top: 6px; background: var(--panel2); padding: 6px 8px; border-radius: 4px; font-size: 13px; }
 .steps li .rt b { display: block; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .steps li .where { margin-top: 4px; }
@@ -65,7 +66,10 @@ a.card h4 { color: var(--accent); }
 
 /* component map */
 .box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 10px; margin-bottom: 10px; }
-.box > .title { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 6px; }
+.box > .title { font-size: 12px; font-weight: 400; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 6px; }
+.cdef { flex: 1 1 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.cdef h3 { margin: 0 0 4px; }
+.cdef ul { margin: 4px 0 0; padding-left: 18px; }
 .control { background: var(--control); } .node { background: var(--node); } .pod { background: var(--pod); } .actor { background: var(--actor); }
 .comps { display: flex; flex-wrap: wrap; gap: 6px; }
 .comp { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font-size: 13px; color: var(--text); font-family: inherit; text-align: left; }
@@ -121,12 +125,16 @@ svg.seq .msg.cur text { fill: var(--hl); font-weight: 600; }
 svg.seq .msg .num { font-weight: 700; }
 svg.seq .head { fill: #7d8fa3; } svg.seq .head-alt { fill: var(--open); } svg.seq .head-cur { fill: var(--hl); }
 .legend .alt-swatch { display: inline-block; width: 22px; border-top: 2px dashed var(--open); vertical-align: middle; margin-right: 4px; }
-.steps li .tag { display: inline-block; font-size: 11px; font-weight: 600; color: #c4a8f7; border: 1px solid var(--open); border-radius: 10px; padding: 0 7px; margin-right: 6px; }
-.narrow-only { display: none; }
-@media (max-width: 760px) { .narrow-only { display: block; font-size: 12.5px; margin: 0 0 4px; } }
+.steps li .tag { display: inline-block; font-size: 11px; font-weight: 600; color: #c4a8f7; border: 1px solid var(--open); border-radius: 10px; padding: 0 7px; margin-right: 2px; }
+/* A wide diagram's wrapper names, in data-hint, what to do on a narrow screen. */
+@media (max-width: 760px) {
+  [data-hint]::before { content: attr(data-hint); display: block; position: sticky; left: 0; font-size: 12.5px; color: var(--muted); margin: 0 0 4px; }
+}
 
 /* static diagrams (inline SVG with class "fig") */
-.figwrap { overflow-x: auto; margin: 8px 0 14px; max-width: 1000px; }
+figure { margin: 8px 0 14px; max-width: 1000px; }
+.figwrap { overflow-x: auto; }
+figcaption { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
 .figwrap svg.fig { display: block; width: 100%; height: auto; }
 svg.fig text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; fill: var(--text); }
 svg.fig text.t { font-weight: 600; }
