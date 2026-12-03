@@ -6,13 +6,14 @@
 <title>How an actor reaches the network · Agent Substrate interactive guide</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=9081a885">
+<link rel="stylesheet" href="style.css?v=1befa8c6">
 </head>
 <body>
 <header>
-  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / 6</div>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / <a href="index.html#follow-the-traffic">Follow the traffic</a></div>
   <h1>How an actor reaches the network</h1>
   <p>Outbound traffic from an actor never leaves the node directly. DNS goes to a relay that checks the actor's egress policy, and every TCP connection goes through atunnel to an egress gateway that authenticates the actor and applies the policy.</p>
+  <p class="readfirst">Read first: <a href="request-path.html">How a request reaches an actor</a>.</p>
 </header>
 <nav id="tabs">
   <button data-tab="path" class="active">Outbound path</button>
