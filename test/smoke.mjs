@@ -62,7 +62,8 @@ const tabIds = {};
 // must be in the HTML; scripts only read it to draw the interactive views.
 const SEQUENCES = {
   "control-plane.html": { Resume: 14, Suspend: 13 },
-  "identity.html": { "Pod certificate": 11, "Trust bundle": 7, "Actor certificate": 13, "Actor JWT": 9 },
+  "pod-certificates.html": { "Pod certificate": 8, "Trust bundle": 5 },
+  "actor-identity.html": { "Actor certificate": 8, "Actor JWT": 7 },
   "request-path.html": { "": 11 },
   "egress.html": { "": 15 },
   "worker-components.html": { Startup: 8, Run: 14, Checkpoint: 14, Restore: 8, Terminate: 4, Crash: 3 },
@@ -70,7 +71,8 @@ const SEQUENCES = {
 };
 const PHRASES = {
   "control-plane.html": ["lease:actor:<atespace>:<name>", "BindActorToWorker", "IMMEDIATE for a sync suspend", "A crashed actor can't resume."],
-  "identity.html": ["podidentity.podcert.ate.dev/identity", "beginRefreshAt", "podcert.ate.dev/canarying: live", "spiffe://substrate-actor.local/worker-for-actor/", "can_mint_actor_jwt"],
+  "pod-certificates.html": ["podidentity.podcert.ate.dev/identity", "beginRefreshAt", "podcert.ate.dev/canarying: live", "Which pods use each signer", "The localca package comment describes a rotation"],
+  "actor-identity.html": ["spiffe://substrate-actor.local/worker-for-actor/", "can_mint_actor_jwt", "egress-mitm.ate.dev:mitm:primary-bundle", "remove-jwt-key removes it"],
   "request-path.html": ["Envoy's ext_proc filter hands the request headers", "X-Ate-Assignment-Stale"],
   "egress.html": ["SO_ORIGINAL_DST", "the relay answers NXDOMAIN"],
   "worker-components.html": ["MintActorCertificate, AcquireWorkerEpoch", "Delegate the pod's cgroup", "Snapshot fidelity", "memborrow (snapshot page-cache budget)"],
