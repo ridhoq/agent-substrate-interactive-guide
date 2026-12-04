@@ -25,4 +25,5 @@ Each page is static HTML. Step lists, component descriptions and code links are 
 
 ## Across the system
 
-- [Identity and trust](https://ridhoq.github.io/agent-substrate-interactive-guide/identity.html): Pod certificates from PodCertificateRequests and the ClusterTrustBundles that verify them, the three podcertcontroller signers, who checks whom, and how ate-api-server issues actor certificates and actor JWTs.
+- [Pod certificates and trust bundles](https://ridhoq.github.io/agent-substrate-interactive-guide/pod-certificates.html): Pod certificates from PodCertificateRequests, the ClusterTrustBundles that verify them, the three podcertcontroller signers, and who checks whom.
+- [Actor identity](https://ridhoq.github.io/agent-substrate-interactive-guide/actor-identity.html): How ate-api-server issues actor certificates and actor JWTs, how the egress gateway and relying parties check them, the trust bundle inside an actor, and how clients and people authenticate.
