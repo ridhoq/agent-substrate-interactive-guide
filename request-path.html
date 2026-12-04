@@ -6,13 +6,14 @@
 <title>How a request reaches an actor · Agent Substrate interactive guide</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=9081a885">
+<link rel="stylesheet" href="style.css?v=1befa8c6">
 </head>
 <body>
 <header>
-  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / 2</div>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / <a href="index.html#follow-the-traffic">Follow the traffic</a></div>
   <h1>How a request reaches an actor</h1>
   <p>From a client's HTTP request to the application inside the sandbox. The request wakes a suspended actor on the way, and the worker reaches the actor through a dial function that each runtime provides.</p>
+  <p class="readfirst">Read first: <a href="runtime-boundary.html">The runtime boundary</a>.</p>
 </header>
 <nav id="tabs">
   <button data-tab="path" class="active">Request path</button>
@@ -32,9 +33,9 @@
     <li data-from="router" data-to="api" data-label="ResumeActor">Envoy's ext_proc filter hands the request headers to the router, which calls <code>ResumeActor</code> on ate-api-server.
       <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/ingress/ingress.go#L110-L111'>cmd/atenet/internal/router/ingress/ingress.go:110-111</a></div></li>
     <li data-from="api" data-to="router" data-label="ResourceExhausted: park, retry" data-alt><span class="tag">alternative</span> If no worker has room, the router parks the request and retries.
-      <div class="extra"><code>ResourceExhausted</code>, <code>Unavailable</code> and <code>Aborted</code> are retried with backoff until the park budget elapses (<code>--parked-request-budget</code>, 5 s by default). The budget stops new attempts only. A resume already in flight is not canceled, and can still serve the request late. Otherwise the client gets a 503. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/request-parking.md#L41-L63'>docs/concepts/request-parking.md:41-63</a></div></li>
+      <div class="extra"><code>ResourceExhausted</code>, <code>Unavailable</code> and <code>Aborted</code> are retried with backoff until the park budget elapses (<code>--parked-request-budget</code>, 5 s by default). The budget stops new attempts only. A resume already in flight is not canceled, and can still serve the request late. Otherwise the client gets a 503. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/request-parking.md?plain=1#L41-L63'>docs/concepts/request-parking.md:41-63</a></div></li>
     <li data-from="api" data-to="atelet" data-label="Run / Restore">If the actor is suspended, ate-api-server assigns it a worker and calls atelet <code>Run</code> or <code>Restore</code> on that worker's node.
-      <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L777'>workflow_resume.go:777 (Run)</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L832'>:832 (Restore)</a></div></li>
+      <div class="extra">See <a href='control-plane.html#flow'>the Resume sequence</a>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L777'>workflow_resume.go:777 (Run)</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L832'>:832 (Restore)</a></div></li>
     <li data-from="atelet" data-to="worker" data-label="Run / RestoreWorkload">atelet prepares the node side and calls the worker's <code>RunWorkload</code> or <code>RestoreWorkload</code> over its Unix socket.
       <div class="extra">See <a href='runtime-boundary.html#rpcs'>The runtime boundary</a>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L929'>cmd/atelet/main.go:929</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L1877'>cmd/atelet/main.go:1877</a></div></li>
     <li data-from="worker" data-to="actor" data-label="boot, wakeup probe">The worker boots or restores the sandbox, waits for each wakeup probe to answer 200, and then activates ingress for the actor.
@@ -84,7 +85,7 @@
   <p>This is an unofficial guide. It is not Agent Substrate project documentation. See the <a href="https://github.com/agent-substrate/substrate">Substrate repository</a> and the <a href="https://ate.dev/docs/">Substrate docs</a>.</p>
   <p>Verified against <a href="https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4"><code>dee4d2c</code></a> (2026-12-01). Code links are pinned to that commit. Licensed under Apache-2.0.</p>
 </footer>
-<script src="site.js?v=01242a72"></script>
+<script src="site.js?v=f70b0b79"></script>
 <script>
 const LANES = [
   { id: "client", label: "client" },

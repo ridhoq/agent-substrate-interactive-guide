@@ -6,13 +6,14 @@
 <title>Inside a microVM worker · Agent Substrate interactive guide</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=9081a885">
+<link rel="stylesheet" href="style.css?v=1befa8c6">
 </head>
 <body>
 <header>
-  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / 4</div>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / <a href="index.html#inside-the-components">Inside the components</a></div>
   <h1>Inside a microVM worker</h1>
   <p>A walkthrough of <code>cmd/ateworker-microvm</code> and the shared worker packages it uses: what each piece does, the order they run in for each lifecycle call, and how the actor's network is built.</p>
+  <p class="readfirst">Read first: <a href="runtime-boundary.html">The runtime boundary</a>.</p>
 </header>
 <nav id="tabs">
   <button data-tab="map" class="active">Component map</button>
@@ -89,7 +90,7 @@
             <p>A sidecar next to atelet. It uploads and fetches snapshot files and fetches sandbox assets, over a Unix socket. atelet has no object storage credentials of its own.</p>
             <b>Where</b>
             <ul>
-              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md#L395'>docs/concepts/architecture.md:395</a> Storage Mover</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L395'>docs/concepts/architecture.md:395</a> Storage Mover</li>
               <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/tree/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/objectstore-plugin'>cmd/objectstore-plugin/</a></li>
             </ul>
           </section>
@@ -609,37 +610,17 @@
   <p>This is an unofficial guide. It is not Agent Substrate project documentation. See the <a href="https://github.com/agent-substrate/substrate">Substrate repository</a> and the <a href="https://ate.dev/docs/">Substrate docs</a>.</p>
   <p>Verified against <a href="https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4"><code>dee4d2c</code></a> (2026-12-01). Code links are pinned to that commit. Licensed under Apache-2.0.</p>
 </footer>
-<script src="site.js?v=01242a72"></script>
+<script src="site.js?v=f70b0b79"></script>
 <script>
 const kindColor = { shared: "var(--shared)", binary: "var(--binary)", runtime: "var(--runtime)", na: "var(--na)" };
 
 // The component map is in the page: one .box per group, one .cdef per
-// component. Read it, then swap each .cdef for a button.
-const C = {};
-const MAP = [...document.querySelectorAll("#mapRoot > .box")].map(box => ({
-  group: box.dataset.group,
-  title: box.querySelector(".title").innerHTML,
-  ids: [...box.querySelectorAll(".cdef")].map(d => {
-    C[d.dataset.id] = {
-      name: d.querySelector("h3").innerHTML,
-      kind: d.dataset.kind,
-      badge: d.querySelector(".badge").outerHTML,
-      what: d.querySelector("p").innerHTML,
-      where: d.querySelector("ul").innerHTML,
-    };
-    return d.dataset.id;
-  }),
-}));
-
-function compEl(id, small) {
-  const c = C[id];
-  const el = document.createElement(small ? "span" : "button");
-  el.className = "comp";
-  el.dataset.id = id;
-  el.innerHTML = `<span class="dot" style="background:${kindColor[c.kind]}"></span>${c.name}`;
-  if (!small) el.addEventListener("click", () => showDetail(id));
-  return el;
-}
+// component. setupComponentMap swaps each .cdef for a button.
+const { groups: MAP, button: compEl } = setupComponentMap({
+  root: document.getElementById("mapRoot"),
+  detail: document.getElementById("detail"),
+  colors: kindColor,
+});
 
 function renderMinimap(root) {
   for (const g of MAP) {
@@ -652,13 +633,6 @@ function renderMinimap(root) {
     box.appendChild(comps);
     root.appendChild(box);
   }
-}
-
-function showDetail(id) {
-  const c = C[id];
-  document.querySelectorAll("#mapRoot .comp").forEach(e => e.classList.toggle("sel", e.dataset.id === id));
-  document.getElementById("detail").innerHTML =
-    `<h3>${c.name}</h3>${c.badge}<p>${c.what}</p><b>Where</b><ul>${c.where}</ul>`;
 }
 
 // Each sequence is a section with a heading and a list. Each step lists the
@@ -709,7 +683,6 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") document.getElementById("prev").click();
 });
 
-document.querySelectorAll("#mapRoot .cdef").forEach(d => d.replaceWith(compEl(d.dataset.id, false)));
 renderMinimap(document.getElementById("minimap"));
 renderSeqBar();
 stepper.draw();
