@@ -61,16 +61,22 @@ const tabIds = {};
 // Agents often read a page as text, without running its scripts. All content
 // must be in the HTML; scripts only read it to draw the interactive views.
 const SEQUENCES = {
+  "control-plane.html": { Resume: 14, Suspend: 13 },
   "request-path.html": { "": 11 },
   "egress.html": { "": 15 },
   "worker-components.html": { Startup: 8, Run: 14, Checkpoint: 14, Restore: 8, Terminate: 4, Crash: 3 },
   "runtime-processes.html": { Run: 7, Checkpoint: 5, Restore: 5, Terminate: 2, Crash: 3 },
 };
 const PHRASES = {
+  "control-plane.html": ["lease:actor:<atespace>:<name>", "BindActorToWorker", "IMMEDIATE for a sync suspend", "A crashed actor can't resume."],
   "request-path.html": ["Envoy's ext_proc filter hands the request headers", "X-Ate-Assignment-Stale"],
   "egress.html": ["SO_ORIGINAL_DST", "the relay answers NXDOMAIN"],
   "worker-components.html": ["MintActorCertificate, AcquireWorkerEpoch", "Delegate the pod's cgroup", "Snapshot fidelity", "memborrow (snapshot page-cache budget)"],
   "runtime-processes.html": ["2. Launch in two phases", "watchVM", "PUT /api/v1/vm.restore + tap fds", "The VM comes back paused."],
+};
+const COMPONENTS = {
+  "control-plane.html": { count: 18, kinds: ["api", "na"] },
+  "worker-components.html": { count: 27, kinds: ["shared", "binary", "runtime", "na"] },
 };
 function checkNoScript(page, html) {
   const doc = new JSDOM(html).window.document;
@@ -108,16 +114,19 @@ function checkNoScript(page, html) {
     }
   }
 
-  if (page === "worker-components.html") {
+  const map = COMPONENTS[page];
+  if (map) {
     const comps = doc.querySelectorAll("#mapRoot .cdef");
-    check(comps.length === 27, `${page}: ${comps.length} components`);
-    const ids = new Set([...comps].map(c => c.dataset.id));
+    check(comps.length === map.count, `${page}: ${comps.length} components`);
     for (const c of comps) {
       check(c.querySelector("h3")?.textContent && c.querySelector("p")?.textContent, `${page}: component ${c.dataset.id} lacks a name or description`);
       check(c.querySelectorAll("ul a.cite").length > 0, `${page}: component ${c.dataset.id} has no code link`);
-      check(["shared", "binary", "runtime", "na"].includes(c.dataset.kind), `${page}: component ${c.dataset.id} kind ${c.dataset.kind}`);
+      check(map.kinds.includes(c.dataset.kind), `${page}: component ${c.dataset.id} kind ${c.dataset.kind}`);
       check(c.closest(".box[data-group]"), `${page}: component ${c.dataset.id} has no group`);
     }
+  }
+  if (page === "worker-components.html") {
+    const ids = new Set([...doc.querySelectorAll("#mapRoot .cdef")].map(c => c.dataset.id));
     for (const li of doc.querySelectorAll("#seqLists li")) {
       for (const id of li.dataset.ids.split(" ").filter(Boolean)) check(ids.has(id), `${page}: step names unknown component ${id}`);
     }
