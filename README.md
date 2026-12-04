@@ -1,6 +1,8 @@
 # Agent Substrate interactive guide
 
-Interactive notes on how [Agent Substrate](https://github.com/agent-substrate/substrate) runs actors: the runtime boundary between atelet and a worker, the control plane and the state it keeps, how components and actors prove their identity, the path a request takes to an actor, the parts of the microVM worker, and how a worker runs its runtime processes.
+Interactive notes on how [Agent Substrate](https://github.com/agent-substrate/substrate) runs actors: the runtime boundary between atelet and a worker, the path a request takes to an actor and out to the network, the control plane and the state it keeps, the parts of the microVM worker, how a worker runs its runtime processes, and how components and actors prove their identity.
+
+The pages are in four topic groups: Start here, Follow the traffic, Inside the components, and Across the system. Start with the runtime boundary, then read any group. A page that builds on another links it in a "Read first" line under its title.
 
 This is an unofficial guide. It is not Agent Substrate project documentation. For that, see the [Substrate repository](https://github.com/agent-substrate/substrate) and the [Substrate docs](https://ate.dev/docs/).
 
@@ -22,9 +24,11 @@ Agents often read a page as text, without running its scripts. Keep all page tex
 
 [`docs/llms.txt`](docs/llms.txt) lists the pages for agents, following the [llms.txt](https://llmstxt.org) convention. Update it when you add or rename a page.
 
+Pages have no numbers. To add a page, put its card under one group on `index.html`, name that group in the page's breadcrumb, and list the page under the same group in `docs/llms.txt`.
+
 ## Test
 
-`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve and code links are pinned. It also reads each page without running scripts and checks that its content is in the HTML, and that `docs/llms.txt` links every page.
+`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve and code links are pinned. It also reads each page without running scripts and checks that its content is in the HTML, and that `docs/llms.txt` links every page. It checks that no title, breadcrumb or index card carries a page number, that each page is in exactly one group on the index page and its breadcrumb names that group, and that every "Read first" link resolves.
 
 Pages link `style.css` and `site.js` with a `?v=` content hash, so browsers that cached an old copy fetch the new one. After you change either file, run `npm run bump` to update the hash on every page. `npm test` fails if a hash is stale, and the Test workflow runs it on every pull request.
 

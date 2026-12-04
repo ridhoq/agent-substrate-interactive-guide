@@ -163,6 +163,44 @@ function checkNoScript(page, html) {
     for (const page of readdirSync(DOCS).filter(f => f.endsWith(".html"))) check(linked.has(page), `llms.txt: no link to ${page}`);
   }
 }
+
+// Pages carry no numbers. The index sorts them into topic groups, each an h3
+// with an id and a list of cards, and each page's breadcrumb names its group.
+// A "Read first" line links the pages a page builds on.
+{
+  const NUMBERED = /\b[Pp]age \d|\/ \d|^\d+\. /;
+  const pages = readdirSync(DOCS).filter(f => f.endsWith(".html"));
+  const read = page => new JSDOM(readFileSync(join(DOCS, page), "utf8")).window.document;
+  const index = read("index.html");
+  const groupOf = {};
+  for (const h of index.querySelectorAll("main h3[id]")) {
+    let cards = h.nextElementSibling;
+    while (cards && !cards.matches(".cards, h2, h3")) cards = cards.nextElementSibling;
+    check(cards?.matches(".cards"), `index.html: group ${h.id} has no cards`);
+    for (const a of cards?.matches(".cards") ? cards.querySelectorAll("a.card") : []) {
+      const href = a.getAttribute("href");
+      check(!groupOf[href], `index.html: ${href} is in more than one group`);
+      groupOf[href] = { id: h.id, name: h.textContent.trim() };
+    }
+  }
+  for (const h4 of index.querySelectorAll(".card h4")) check(!NUMBERED.test(h4.textContent.trim()), `index.html: numbered card "${h4.textContent}"`);
+  for (const page of pages) {
+    const doc = read(page);
+    for (const el of doc.querySelectorAll("title, h1, header .crumbs")) {
+      check(!NUMBERED.test(el.textContent.trim()), `${page}: page number in <${el.tagName.toLowerCase()}> "${el.textContent.trim()}"`);
+    }
+    for (const a of doc.querySelectorAll("header .readfirst a")) {
+      const href = a.getAttribute("href");
+      check(pages.includes(href) && href !== "index.html" && href !== page, `${page}: Read first link ${href} is not a page`);
+    }
+    if (page === "index.html") continue;
+    const group = groupOf[page];
+    check(group, `${page}: not in a group on index.html`);
+    const crumb = doc.querySelector("header .crumbs a:last-child");
+    check(group && crumb && crumb.textContent.trim() === group.name && crumb.getAttribute("href") === `index.html#${group.id}`,
+      `${page}: breadcrumb ${crumb?.textContent} does not name group ${group?.name}`);
+  }
+}
 for (const page of readdirSync(DOCS).filter(f => f.endsWith(".html"))) {
   try {
     await checkPage(page);
