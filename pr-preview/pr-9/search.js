@@ -1,6 +1,6 @@
 // Search for the guide. Adds a search box to each page's header. On first use
 // it reads the page list from llms.txt, fetches and parses each page, and keeps
-// the entries for the session. There is no index file to build.
+// the entries while the page is open. There is no index file to build.
 (function () {
   // Elements that become entries, and the ones whose text already belongs to
   // an entry for the element around them.
@@ -11,7 +11,6 @@
   // Score for a word found in an entry's name, by kind. Prose scores 2 and a
   // code path 1.
   const NAME = { title: 10, tab: 8, head: 7, comp: 7, term: 6, step: 4, row: 3, body: 3 };
-  const VERSION = (document.currentScript?.src || "").split("?v=")[1] || "";
   const clean = s => s.replace(/\s+/g, " ").trim();
 
   // The text of el without its code links.
@@ -60,7 +59,7 @@
         const owner = el.parentElement.closest(OWNERS);
         if (owner && sec.contains(owner)) continue;
         if (/^(H\d|SUMMARY)$/.test(el.tagName)) {
-          if (el.id && !tab) hash = el.id;
+          if (!tab) hash = el.id;
           head = prose(el);
           if (head !== tl) add("head", el, { n: head });
         } else if (el.matches(".cdef")) {
@@ -136,18 +135,14 @@
     return (await Promise.all(files.map(async f => parse(parser.parseFromString(await get(f), "text/html"), f)))).flat();
   }
 
+  // A failed load is dropped, so the next query fetches again.
   let index;
   function getIndex() {
-    if (index) return index;
-    const key = "guide-search " + VERSION + " " + new URL(".", location.href).pathname;
-    try {
-      const saved = sessionStorage.getItem(key);
-      if (saved) return (index = Promise.resolve(JSON.parse(saved)));
-    } catch (e) { /* storage may be off; fetch instead */ }
-    return (index = load().then(entries => {
-      try { sessionStorage.setItem(key, JSON.stringify(entries)); } catch (e) { /* full or off */ }
-      return entries;
-    }));
+    if (!index) {
+      const p = index = load();
+      p.catch(() => { if (index === p) index = null; });
+    }
+    return index;
   }
 
   function ui() {
@@ -162,8 +157,11 @@
     header.prepend(form);
     const input = form.querySelector("input"), panel = form.querySelector(".search-panel");
     const msg = panel.firstChild, list = panel.lastChild, hits = list.children;
-    let sel = -1, timer, ready = false;
+    // shown is the query the listed results are for. back is the scroll
+    // position before / moved to the box.
+    let sel = -1, timer, ready = false, shown = null, back = null;
     const open = on => { panel.hidden = !on; input.setAttribute("aria-expanded", on); };
+    const inside = () => form.contains(document.activeElement);
     function select(k) {
       sel = k;
       [...hits].forEach((a, j) => a.setAttribute("aria-selected", j === k));
@@ -171,9 +169,18 @@
       input.setAttribute("aria-activedescendant", hits[k].id);
       hits[k].scrollIntoView({ block: "nearest" });
     }
+    function reset() {
+      clearTimeout(timer);
+      shown = null;
+      msg.textContent = "";
+      list.replaceChildren();
+      select(-1);
+      open(false);
+    }
     async function run() {
       const q = input.value;
-      if (!q.trim()) return open(false);
+      if (!q.trim()) return reset();
+      if (!inside()) return;
       open(true);
       if (!ready) msg.textContent = "Loading the pages.";
       let entries;
@@ -181,8 +188,13 @@
         entries = await getIndex();
         ready = true;
       } catch (e) {
+        if (input.value !== q) return;
+        shown = null;
         list.replaceChildren();
-        msg.textContent = "Search needs the site served over HTTP, such as the GitHub Pages site or python3 -m http.server --directory docs.";
+        select(-1);
+        msg.textContent = location.protocol === "file:"
+          ? "Search needs the site served over HTTP, such as the GitHub Pages site or python3 -m http.server --directory docs."
+          : "Couldn't load the pages. Try again.";
         return;
       }
       if (input.value !== q) return;
@@ -205,12 +217,20 @@
         a.append(path, snip);
         return a;
       }));
+      shown = q;
       select(found.length ? 0 : -1);
     }
-    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 80); });
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      shown = null;
+      if (input.value.trim()) timer = setTimeout(run, 80);
+      else reset();
+    });
     input.addEventListener("focus", () => {
       getIndex().catch(() => {});
-      if (input.value.trim()) open(true);
+      if (!input.value.trim()) return;
+      if (shown === input.value) open(true);
+      else run();
     });
     input.addEventListener("keydown", e => {
       e.stopPropagation(); // keep page shortcuts, such as arrow keys for steps, out of the box
@@ -220,23 +240,41 @@
         select(e.key === "ArrowDown" ? (sel + 1) % n : (sel <= 0 ? n : sel) - 1);
       } else if (e.key === "Escape") {
         e.preventDefault();
-        if (!input.value) return input.blur();
-        input.value = "";
-        list.replaceChildren();
-        open(false);
+        if (input.value) {
+          input.value = "";
+          return reset();
+        }
+        const y = back;
+        input.blur();
+        if (y !== null) scrollTo(0, y);
       }
     });
+    // Enter opens the selected result only when the open panel lists results
+    // for the text in the box. Otherwise it searches now.
     form.addEventListener("submit", e => {
       e.preventDefault();
-      hits[Math.max(sel, 0)]?.click();
+      if (!panel.hidden && shown === input.value && hits.length) hits[Math.max(sel, 0)].click();
+      else if (input.value.trim()) {
+        clearTimeout(timer);
+        run();
+      }
     });
     // Keep focus in the box while clicking a result, so it isn't closed first.
     panel.addEventListener("mousedown", e => e.preventDefault());
-    list.addEventListener("click", () => open(false));
-    form.addEventListener("focusout", e => { if (!form.contains(e.relatedTarget)) open(false); });
+    list.addEventListener("click", () => {
+      back = null;
+      open(false);
+    });
+    form.addEventListener("focusout", e => {
+      if (form.contains(e.relatedTarget)) return;
+      clearTimeout(timer);
+      back = null;
+      open(false);
+    });
     document.addEventListener("keydown", e => {
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
       e.preventDefault();
+      back = scrollY;
       input.focus();
       input.select();
     });
