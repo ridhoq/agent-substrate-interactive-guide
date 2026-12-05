@@ -59,7 +59,7 @@
         const owner = el.parentElement.closest(OWNERS);
         if (owner && sec.contains(owner)) continue;
         if (/^(H\d|SUMMARY)$/.test(el.tagName)) {
-          if (el.id && !tab) hash = el.id;
+          if (!tab) hash = el.id;
           head = prose(el);
           if (head !== tl) add("head", el, { n: head });
         } else if (el.matches(".cdef")) {

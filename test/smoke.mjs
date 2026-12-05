@@ -386,6 +386,7 @@ for (const [page, ids] of Object.entries(tabIds)) {
     ["NXDOMAIN", ["egress.html#path"]],
     ["virtiofsd", ["worker-components.html#map", "runtime-processes.html"]],
     ["egress pol", ["egress.html#policy"]],
+    ["About the code links", ["index.html#"]],
   ]) check(want.includes(top(q)), `search: "${q}" ranks ${top(q)} first`);
   check(search(entries, "qzxvbnm").length === 0, "search: nonsense query has results");
   check(search(entries, "virtiofsd zzzz").length === 0, "search: words are not all required");
