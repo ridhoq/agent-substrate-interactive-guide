@@ -61,33 +61,191 @@ function setupSequenceList({ list, diagram, lanes, title, prev, next, info }) {
   const items = [...list.children];
   const msgs = readMessages(items);
   list.classList.add("live");
+  const layout = setupSequenceLayout({ diagram, prev, list, rows: msgs.length });
   const stepper = setupStepper({
     count: () => items.length, prev, next, info,
     render(i, go) {
-      drawSequence(diagram, { lanes, msgs, cur: i, pick: go, title });
+      drawSequence(diagram, { lanes, msgs, cur: i, pick: go, title, fit: layout.fit() });
       items.forEach((li, k) => li.classList.toggle("cur", k === i));
+      layout.show(items[i], i);
     },
   });
   items.forEach((li, k) => li.addEventListener("click", e => { if (!e.target.closest("a")) stepper.go(k); }));
+  layout.onResize(stepper.draw);
   stepper.draw();
   return stepper;
+}
+
+// Lays out a sequence step-through. The script moves the diagram, its legend
+// and its Prev/Next bar into one column and the step list into another. On a
+// wide screen the columns sit side by side and the diagram column is sticky;
+// on a narrow one they stack, and a panel under the diagram shows a copy of
+// the current step. style.css (.seqcols) holds the breakpoint.
+// Side by side, the diagram shrinks to fit the screen's height, so only the
+// page scrolls. A diagram of rows messages that would shrink below
+// SEQ_MIN_SCALE stacks instead, with the .tall class.
+const SEQ_MIN_SCALE = 0.8;
+function setupSequenceLayout({ diagram, prev, list, rows }) {
+  const el = (cls, tag = "div") => Object.assign(document.createElement(tag), { className: cls });
+  const cols = el("seqcols"), fig = el("seqfig"), dock = el("seqdock"), now = el("stepnow"), side = el("seqside");
+  now.setAttribute("aria-live", "polite");
+  const legend = diagram.previousElementSibling?.matches(".legend") ? diagram.previousElementSibling : null;
+  (legend || diagram).before(cols);
+  dock.append(prev.closest(".bar"), now);
+  fig.append(...[legend, diagram, dock].filter(Boolean));
+  side.append(list);
+  cols.append(fig, side);
+
+  const nav = document.querySelector("nav"), bar = prev.closest(".bar");
+  const navHeight = () => document.documentElement.style.setProperty("--nav-h", (nav ? nav.offsetHeight : 0) + "px");
+  // The height the diagram has beside the list: the screen below the tab bar,
+  // less the legend, the Prev/Next bar and their margins.
+  function fitHeight() {
+    const room = innerHeight - (nav ? nav.offsetHeight : 0) - (legend ? legend.offsetHeight + 12 : 0) - bar.offsetHeight - 32;
+    cols.style.setProperty("--seq-room", Math.max(room, 0) + "px");
+    cols.classList.toggle("tall", room < seqHeight(rows) * SEQ_MIN_SCALE);
+  }
+  navHeight();
+  window.addEventListener("resize", () => { navHeight(); fitHeight(); });
+  // The panel is hidden when the list sits beside the diagram.
+  const wide = () => getComputedStyle(now).display === "none";
+  const smooth = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  let shown = null, fromList = null;
+  // A click in the list notes where the clicked step was. On a narrow screen
+  // the panel above the list changes height, and the step is kept in place.
+  side.addEventListener("click", e => {
+    const li = e.target.closest("li");
+    fromList = li && { top: li.getBoundingClientRect().top };
+    setTimeout(() => { fromList = null; });
+  }, true);
+
+  // Brings the current step into view after it changes: the arrow inside the
+  // diagram, and the list item on a wide screen. On a narrow screen the page
+  // scrolls to the arrow only when the diagram is on screen and the change
+  // came from the diagram or the Prev and Next buttons.
+  function reveal(li) {
+    const arrow = diagram.querySelector(".msg.cur");
+    if (!arrow) return;
+    const a = arrow.getBoundingClientRect(), t = arrow.querySelector("text").getBoundingClientRect();
+    const d = diagram.getBoundingClientRect();
+    const top = nav ? nav.getBoundingClientRect().bottom : 0, bottom = dock.getBoundingClientRect().top;
+    // Sideways, show the whole arrow if it fits, else all of its label, else
+    // the middle of its label.
+    const left = d.left + diagram.clientLeft, right = left + diagram.clientWidth;
+    let dx = 0;
+    if (a.left < left || a.right > right) {
+      const l = left + 16, r = right - 16;
+      if (a.width <= r - l) dx = a.left < l ? a.left - l : a.right - r;
+      else if (t.width <= r - l) dx = Math.min(Math.max(a.left - l, t.right - r), t.left - l);
+      else dx = (t.left + t.right - l - r) / 2;
+    }
+    if (wide()) {
+      if (dx) diagram.scrollBy({ left: dx, behavior: smooth() });
+      // The whole diagram is on screen once its column sticks under the tab
+      // bar. Until then, if the arrow is cut off, the page scrolls the column
+      // up to the tab bar, and far enough to show the list item.
+      const f = fig.getBoundingClientRect(), l = li.getBoundingClientRect();
+      const s = (a.top < top || a.bottom > innerHeight) && f.top > top ? f.top - top : 0;
+      if (s) window.scrollBy({ top: Math.max(s, Math.min(l.bottom + 8 - innerHeight, l.top - top - 8)), behavior: smooth() });
+      else li.scrollIntoView?.({ block: "nearest", behavior: smooth() });
+      return;
+    }
+    if (dx) diagram.scrollBy({ left: dx, behavior: smooth() });
+    if (fromList) {
+      const moved = li.getBoundingClientRect().top - fromList.top;
+      if (moved) window.scrollBy(0, moved);
+      li.scrollIntoView?.({ block: "nearest", behavior: smooth() });
+      return;
+    }
+    if (d.bottom <= top || d.top >= bottom || bottom - top < a.height * 3) return;
+    if (a.top < top) window.scrollBy({ top: a.top - top - 8, behavior: smooth() });
+    else if (a.bottom > bottom) window.scrollBy({ top: a.bottom - bottom + 8, behavior: smooth() });
+  }
+
+  return {
+    // The width the diagram has. A hidden tab has none yet; it is drawn
+    // again when it is shown.
+    fit() {
+      fitHeight();
+      return diagram.clientWidth || undefined;
+    },
+    show(li, k) {
+      // A redraw of the same step, as on a resize, keeps the panel, so a
+      // focused link in it keeps focus.
+      if (li === shown) return;
+      const num = el("num", "span");
+      num.textContent = k + 1 + ".";
+      now.replaceChildren(num, ...[...li.childNodes].map(n => n.cloneNode(true)));
+      // The step's links are also in the list, so Tab skips these copies.
+      now.querySelectorAll("a").forEach(a => { a.tabIndex = -1; });
+      // Only a new step in the same list scrolls; a new sequence starts in place.
+      if (shown && li.parentNode === shown.parentNode) reveal(li);
+      shown = li;
+    },
+    // Draws again when the diagram column changes width, as when the window
+    // is resized or a hidden tab is shown.
+    onResize(draw) {
+      if (!window.ResizeObserver) return;
+      let width = fig.offsetWidth;
+      new ResizeObserver(() => {
+        if (fig.offsetWidth === width) return;
+        width = fig.offsetWidth;
+        draw();
+      }).observe(fig);
+    },
+  };
 }
 
 // Draws a sequence diagram into el as inline SVG. lanes is a list of
 // { id, label, sub }; msgs is a list of { from, to, label, alt }, top to
 // bottom. A message with from === to is a step inside one lane. The message
 // at index cur is highlighted, and clicking a message calls pick(index).
-function drawSequence(el, { lanes, msgs, cur, pick, title, gap = 150, minWidth = 760 }) {
-  const side = 80, top = 66, row = 42, boxW = Math.min(gap - 10, 150);
+// Given fit, the width in pixels the diagram has, the lanes close up to as
+// little as MIN_GAP so it fits without shrinking its text, but never so far
+// that a label runs out of the diagram or a lane name out of its box. Its
+// text then shrinks to no less than 90%; past that it scrolls sideways.
+const SEQ_SIDE = 80, SEQ_TOP = 66, SEQ_ROW = 42, MIN_GAP = 120, fittedGaps = new WeakMap();
+const seqHeight = rows => SEQ_TOP + SEQ_ROW * rows + 10;
+function drawSequence(el, opts) {
+  const { lanes, msgs, gap = 150, fit } = opts;
+  if (!fit) return renderSequence(el, opts);
+  const known = fittedGaps.get(msgs);
+  if (known && known.fit === fit) return renderSequence(el, { ...opts, gap: known.gap });
+  let g = Math.max(MIN_GAP, Math.min(gap, Math.floor((fit - SEQ_SIDE * 2) / Math.max(lanes.length - 1, 1))));
+  for (;;) {
+    renderSequence(el, { ...opts, gap: g });
+    if (g >= gap || labelsFit(el.querySelector("svg"))) break;
+    g = Math.min(g + 10, gap);
+  }
+  fittedGaps.set(msgs, { fit, gap: g });
+}
+
+// Whether each label of a drawn diagram is inside it, and each lane name
+// inside its box. Labels are measured bold, as the current step's label is.
+function labelsFit(svg) {
+  if (!svg.getBBox) return true;
+  svg.classList.add("measure");
+  const W = svg.viewBox.baseVal.width, boxW = +svg.querySelector(".lanebox").getAttribute("width");
+  const ok = [...svg.querySelectorAll("text")].every(t => {
+    const b = t.getBBox();
+    return b.x >= 0 && b.x + b.width <= W && (!t.matches(".lane, .lanesub") || b.width <= boxW - 8);
+  });
+  svg.classList.remove("measure");
+  return ok;
+}
+
+function renderSequence(el, { lanes, msgs, cur, pick, title, gap = 150, minWidth = 760, fit }) {
+  const side = SEQ_SIDE, top = SEQ_TOP, row = SEQ_ROW, boxW = Math.min(gap - 10, 150);
   // Marker IDs are per diagram: a page can have one diagram on each of two
   // tabs, and a marker inside a hidden tab doesn't render.
   const mark = "seq-" + el.id + "-";
   const x = {};
   lanes.forEach((l, i) => { x[l.id] = side + i * gap; });
   const W = side * 2 + gap * (lanes.length - 1);
-  const H = top + row * msgs.length + 10;
+  const H = seqHeight(msgs.length);
+  if (fit) minWidth = Math.round(W * 0.9);
   const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  let s = `<svg class="seq" viewBox="0 0 ${W} ${H}" style="min-width:${minWidth}px; max-width:${Math.round(W * 1.1)}px" role="img" aria-label="${esc(title || "Sequence diagram")}">
+  let s = `<svg class="seq" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" style="min-width:${minWidth}px; max-width:${Math.round(W * 1.1)}px" role="img" aria-label="${esc(title || "Sequence diagram")}">
     <defs>${["head", "head-alt", "head-cur"].map(c =>
       `<marker id="${mark}${c}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="${c}" d="M0,0 L10,5 L0,10 z"/></marker>`).join("")}</defs>`;
   for (const l of lanes) {
@@ -171,14 +329,19 @@ function setupSequenceSet({ lists, bar, diagram, lanes, prev, next, info, title,
     };
   });
   let seq = seqs[0];
+  // The layout is chosen for the longest sequence, so it doesn't change
+  // when the reader switches sequence.
+  const layout = setupSequenceLayout({ diagram, prev, list: lists, rows: Math.max(...seqs.map(q => q.msgs.length)) });
   const stepper = setupStepper({
     count: () => seq.items.length, prev, next, info, label: () => seq.name,
     render(i, go) {
       seqs.forEach(q => { q.sec.hidden = q !== seq; });
-      drawSequence(diagram, { lanes: seq.lanes, msgs: seq.msgs, cur: i, pick: go, title: title(seq.name), gap, minWidth });
+      drawSequence(diagram, { lanes: seq.lanes, msgs: seq.msgs, cur: i, pick: go, title: title(seq.name), gap, minWidth, fit: layout.fit() });
       seqs.forEach(q => q.items.forEach((li, k) => li.classList.toggle("cur", q === seq && k === i)));
+      layout.show(seq.items[i], i);
     },
   });
+  layout.onResize(stepper.draw);
   for (const q of seqs) {
     q.sec.querySelector("h2, h3").hidden = true;
     q.sec.querySelector("ol").classList.add("live");
