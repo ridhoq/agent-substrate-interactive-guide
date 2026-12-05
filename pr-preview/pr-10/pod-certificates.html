@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pod certificates and trust bundles · Agent Substrate interactive guide</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=f0aef2c3">
+</head>
+<body>
+<header>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / <a href="index.html#across-the-system">Across the system</a></div>
+  <h1>Pod certificates and trust bundles</h1>
+  <p>How Substrate's components prove who they are: short-lived pod certificates from Kubernetes PodCertificateRequests, and the ClusterTrustBundles that verify them. <a href="actor-identity.html">Actor identity</a> covers the certificates and JWTs that ate-api-server issues for actors.</p>
+</header>
+<nav id="tabs">
+  <button data-tab="overview" class="active">Two kinds of identity</button>
+  <button data-tab="requests">Requests and bundles</button>
+  <button data-tab="signers">Signers and checks</button>
+</nav>
+<main>
+
+<section id="overview" class="active">
+  <h2>Two kinds of identity</h2>
+  <p>Substrate's components talk to each other over mutual TLS (mTLS). Both sides present an X.509 certificate. Each side checks the other's certificate against the root certificates it trusts, its <b>trust bundle</b>. Then it checks the name in the certificate. The certificates come from two issuers.</p>
+  <ul>
+    <li><b>Component identity</b> comes from Kubernetes. Each component pod gets short-lived certificates through PodCertificateRequests, and podcertcontroller signs them <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/main.go#L15-L22'>cmd/podcertcontroller/main.go:15-22</a>. A pod certificate names the pod's ServiceAccount, or the DNS names of its Services.</li>
+    <li><b>Actor identity</b> comes from ate-api-server. Many actors share one worker pod, so the worker's pod certificate can't tell them apart. ate-api-server signs a certificate for an actor, and mints JWTs that name an actor <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/certificate.go#L36-L38'>cmd/ateapi/internal/workerservice/certificate.go:36-38</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L11-L18'>docs/guides/actor-jwts.md:11-18</a>. See <a href="actor-identity.html">Actor identity</a>.</li>
+  </ul>
+<figure>
+<div class="figwrap" data-hint="Scroll the diagram sideways to see all of it."><svg class="fig" viewBox="0 0 1040 530" style="min-width:780px" role="img" aria-labelledby="overview-cap">
+  <defs>
+    <marker id="id-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="id-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="group" x="16" y="14" width="496" height="506" rx="12"/>
+  <text class="s" x="32" y="38">Component identity: pod certificates from Kubernetes</text>
+  <rect class="box f-control" x="40" y="60" width="200" height="52" rx="8"/><text class="t" x="140" y="82" text-anchor="middle">podcertcontroller</text><text class="s" x="140" y="100" text-anchor="middle">three signers, a CA pool each</text>
+  <rect class="box f-control" x="40" y="196" width="200" height="52" rx="8"/><text class="t" x="140" y="218" text-anchor="middle">kube-apiserver</text><text class="s" x="140" y="236" text-anchor="middle">PCRs and ClusterTrustBundles</text>
+  <rect class="box f-node" x="40" y="332" width="200" height="52" rx="8"/><text class="t" x="140" y="354" text-anchor="middle">kubelet</text><text class="s" x="140" y="372" text-anchor="middle">on the pod's node</text>
+  <line class="edge" x1="140" y1="112" x2="140" y2="193" marker-end="url(#id-ah)"/>
+  <text class="e" x="150" y="148">signs PCRs,</text>
+  <text class="e" x="150" y="164">publishes CTBs</text>
+  <line class="edge" x1="140" y1="251" x2="140" y2="329" marker-start="url(#id-ah)" marker-end="url(#id-ah)"/>
+  <text class="e" x="150" y="284">creates PCRs, reads</text>
+  <text class="e" x="150" y="300">chains and CTBs</text>
+  <line class="edge" x1="240" y1="358" x2="287" y2="358" marker-end="url(#id-ah)"/>
+  <text class="s" x="140" y="404" text-anchor="middle">writes the key, certificate</text>
+  <text class="s" x="140" y="420" text-anchor="middle">and trust bundle files</text>
+  <text class="s" x="40" y="466">a pod identity certificate names</text>
+  <text class="e" x="40" y="484">spiffe://cluster.local/ns/&lt;ns&gt;/sa/&lt;sa&gt;</text>
+  <rect class="box f-pod" x="290" y="60" width="206" height="444" rx="8"/>
+  <text class="t" x="393" y="84" text-anchor="middle">component pods</text>
+  <rect class="box f-chip" x="306" y="98" width="174" height="28" rx="6"/><text x="393" y="117" text-anchor="middle">ate-api-server</text>
+  <rect class="box f-chip" x="306" y="132" width="174" height="28" rx="6"/><text x="393" y="151" text-anchor="middle">atelet</text>
+  <rect class="box f-chip" x="306" y="166" width="174" height="28" rx="6"/><text x="393" y="185" text-anchor="middle">atenet-router</text>
+  <rect class="box f-chip" x="306" y="200" width="174" height="28" rx="6"/><text x="393" y="219" text-anchor="middle">atenet-egress</text>
+  <rect class="box f-chip" x="306" y="234" width="174" height="28" rx="6"/><text x="393" y="253" text-anchor="middle">ate-controller</text>
+  <rect class="box f-chip" x="306" y="268" width="174" height="28" rx="6"/><text x="393" y="287" text-anchor="middle">ate-idp-server</text>
+  <rect class="box f-chip" x="306" y="302" width="174" height="28" rx="6"/><text x="393" y="321" text-anchor="middle">worker pods (atunnel)</text>
+  <rect class="box f-chip" x="306" y="336" width="174" height="28" rx="6"/><text x="393" y="355" text-anchor="middle">bundled PostgreSQL</text>
+  <text class="s" x="393" y="396" text-anchor="middle">Each side of a connection</text>
+  <text class="s" x="393" y="412" text-anchor="middle">checks the other's certificate</text>
+  <text class="s" x="393" y="428" text-anchor="middle">against a trust bundle, then</text>
+  <text class="s" x="393" y="444" text-anchor="middle">its SPIFFE ID or DNS name.</text>
+
+  <rect class="group" x="528" y="14" width="496" height="506" rx="12"/>
+  <text class="s" x="544" y="38">Actor identity: issued by ate-api-server</text>
+  <rect class="box f-control" x="552" y="60" width="180" height="52" rx="8"/><text class="t" x="642" y="82" text-anchor="middle">ate-api-server</text><text class="s" x="642" y="100" text-anchor="middle">actor CA and JWT keys</text>
+  <rect class="box f-control" x="830" y="60" width="170" height="52" rx="8"/><text class="t" x="915" y="82" text-anchor="middle">ate-idp-server</text><text class="s" x="915" y="100" text-anchor="middle">publishes the JWT keys</text>
+  <line class="edge dash" x1="734" y1="86" x2="828" y2="86"/>
+  <text class="d" x="781" y="78" text-anchor="middle">same keys</text>
+  <rect class="box f-node" x="552" y="196" width="180" height="52" rx="8"/><text class="t" x="642" y="218" text-anchor="middle">atelet</text><text class="s" x="642" y="236" text-anchor="middle">checks the worker's node</text>
+  <line class="edge" x1="642" y1="112" x2="642" y2="193" marker-end="url(#id-ah)"/>
+  <text class="e" x="652" y="150">actor</text>
+  <text class="e" x="652" y="166">certificate</text>
+  <rect class="box f-pod" x="552" y="332" width="180" height="52" rx="8"/><text class="t" x="642" y="354" text-anchor="middle">atunnel</text><text class="s" x="642" y="372" text-anchor="middle">in the worker, holds the key</text>
+  <line class="edge" x1="642" y1="248" x2="642" y2="329" marker-end="url(#id-ah)"/>
+  <text class="e" x="652" y="286">node-local</text>
+  <text class="e" x="652" y="302">socket</text>
+  <rect class="box f-actor" x="552" y="452" width="180" height="52" rx="8"/><text class="t" x="642" y="474" text-anchor="middle">actor</text><text class="s" x="642" y="492" text-anchor="middle">holds no certificate</text>
+  <line class="edge" x1="642" y1="452" x2="642" y2="387" marker-end="url(#id-ah)"/>
+  <text class="e" x="652" y="424">outbound TCP</text>
+  <rect class="box f-control" x="830" y="332" width="170" height="52" rx="8"/><text class="t" x="915" y="354" text-anchor="middle">atenet-egress</text><text class="s" x="915" y="372" text-anchor="middle">the egress gateway</text>
+  <line class="edge" x1="732" y1="358" x2="827" y2="358" marker-end="url(#id-ah)"/>
+  <text class="e" x="781" y="350" text-anchor="middle">mTLS</text>
+  <text class="e" x="781" y="376" text-anchor="middle">CONNECT</text>
+  <line class="edge" x1="872" y1="330" x2="737" y2="115" marker-end="url(#id-ah)"/>
+  <text class="e" x="830" y="236">MintActorJwt</text>
+  <rect class="box f-panel" x="830" y="452" width="170" height="52" rx="8"/><text class="t" x="915" y="474" text-anchor="middle">relying party</text><text class="s" x="915" y="492" text-anchor="middle">your service or a cloud STS</text>
+  <line class="edge" x1="915" y1="384" x2="915" y2="449" marker-end="url(#id-ah)"/>
+  <text class="e" x="905" y="414" text-anchor="end">actor JWT</text>
+  <text class="e" x="905" y="430" text-anchor="end">in a header</text>
+  <path class="edge dash" d="M1000,86 H1014 V478 H1003" marker-end="url(#id-ahd)"/>
+  <text class="d" x="915" y="134" text-anchor="middle">relying parties</text>
+  <text class="d" x="915" y="150" text-anchor="middle">fetch its keys</text>
+</svg></div>
+<figcaption id="overview-cap">Left: kubelet asks for each pod certificate with a PodCertificateRequest, and podcertcontroller signs it. podcertcontroller publishes each signer's roots as a ClusterTrustBundle. kubelet writes the key, certificate and trust bundle into files in the pod. Right: ate-api-server signs an actor certificate, which atelet passes to atunnel in the worker. atunnel presents it to the egress gateway. The gateway asks ate-api-server for actor JWTs, and relying parties verify them with keys that ate-idp-server publishes.</figcaption>
+</figure>
+
+  <h3>The credentials at a glance</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Credential</th><th>Names</th><th>Signed by</th><th>Lifetime</th></tr>
+    <tr><td>Pod identity certificate</td><td>The SPIFFE ID <code>spiffe://cluster.local/ns/&lt;namespace&gt;/sa/&lt;serviceaccount&gt;</code>, and a PodIdentity extension with the pod, its ServiceAccount and its node <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L116-L157'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:116-157</a></td><td><code>podidentity.podcert.ate.dev/identity</code></td><td>Up to 24 h <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L106-L114'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:106-114</a></td></tr>
+    <tr><td>Service DNS certificate</td><td><code>&lt;service&gt;.&lt;namespace&gt;.svc</code> for each Service that selects the pod <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/servicednssigner/servicednssigner.go#L131-L141'>cmd/podcertcontroller/internal/servicednssigner/servicednssigner.go:131-141</a></td><td><code>servicedns.podcert.ate.dev/identity</code></td><td>Up to 24 h <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/servicednssigner/servicednssigner.go#L163-L171'>cmd/podcertcontroller/internal/servicednssigner/servicednssigner.go:163-171</a></td></tr>
+    <tr><td>PostgreSQL login certificate</td><td>A database login, as the Common Name <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/postgressigner/postgressigner.go#L134-L143'>cmd/podcertcontroller/internal/postgressigner/postgressigner.go:134-143</a></td><td><code>postgres.podcert.ate.dev/identity</code></td><td>Up to 24 h <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/postgressigner/postgressigner.go#L119-L128'>cmd/podcertcontroller/internal/postgressigner/postgressigner.go:119-128</a></td></tr>
+    <tr><td>Actor certificate</td><td><code>spiffe://substrate-actor.local/worker-for-actor/&lt;atespace&gt;/&lt;name&gt;</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/certificate.go#L88-L115'>cmd/ateapi/internal/workerservice/certificate.go:88-115</a></td><td>ate-api-server</td><td>1 h <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/certificate.go#L97-L98'>cmd/ateapi/internal/workerservice/certificate.go:97-98</a></td></tr>
+    <tr><td>Actor JWT</td><td><code>sub</code> is <code>actor/&lt;atespace&gt;/&lt;name&gt;</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L591-L606'>cmd/ateapi/internal/controlapi/actor.go:591-606</a></td><td>ate-api-server</td><td>300 to 3600 s <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L1998-L2003'>api/ateapi/v1/ateapi.proto:1998-2003</a></td></tr>
+  </table></div>
+  <div class="callout note"><b>SPIFFE IDs.</b> A SPIFFE ID is a URI, <code>spiffe://&lt;trust domain&gt;/&lt;path&gt;</code>, that names a workload. Substrate's certificates carry it as a URI subject alternative name (SAN). Pod identity certificates use the trust domain <code>cluster.local</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/installdefaults/installdefaults.go#L102-L110'>internal/installdefaults/installdefaults.go:102-110</a>. Actor certificates use <code>substrate-actor.local</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/resources/spiffe.go#L24-L28'>internal/resources/spiffe.go:24-28</a>.</div>
+</section>
+
+<section id="requests">
+  <h2>PodCertificateRequests and ClusterTrustBundles</h2>
+  <dl>
+    <dt>PodCertificateRequest (PCR)</dt><dd>A namespaced object that asks one signer for a certificate for one pod. Its spec names the signer, the pod, its ServiceAccount and its node, and holds a stub certificate signing request (CSR) with the public key <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L449-L526'>vendor/k8s.io/api/certificates/v1/types.go:449-526</a>. The signer writes an <code>Issued</code> condition and the certificate chain into its status, or a <code>Denied</code> or <code>Failed</code> condition <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L545-L587'>vendor/k8s.io/api/certificates/v1/types.go:545-587</a>.</dd>
+    <dt>Signer</dt><dd>A name such as <code>podidentity.podcert.ate.dev/identity</code>, and the controller that issues certificates for it. A PCR has no approval step, so the signer's controller writes the status directly <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/signercontroller/signercontroller.go#L178-L179'>cmd/podcertcontroller/internal/signercontroller/signercontroller.go:178-179</a>. podcertcontroller holds <code>sign</code> and <code>attest</code> on its three signer names <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/pod-certificate-controller.yaml#L67-L77'>manifests/ate-install/pod-certificate-controller.yaml:67-77</a>.</dd>
+    <dt>ClusterTrustBundle (CTB)</dt><dd>A cluster-scoped object that holds the root certificates for one signer. Its name starts with the signer name, with colons in place of slashes. Creating or changing it needs <code>attest</code> on the signer. Every ServiceAccount can read CTBs <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L339-L402'>vendor/k8s.io/api/certificates/v1/types.go:339-402</a>.</dd>
+    <dt>Projected volume sources</dt><dd>A pod asks for both in a projected volume. kubelet writes the key and certificate chain of a <code>podCertificate</code> source into one file at <code>credentialBundlePath</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/core/v1/types.go#L2230-L2282'>vendor/k8s.io/api/core/v1/types.go:2230-2282</a>. It merges the CTBs that a <code>clusterTrustBundle</code> source selects into one file at <code>path</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/core/v1/types.go#L2188-L2220'>vendor/k8s.io/api/core/v1/types.go:2188-2220</a>.</dd>
+  </dl>
+  <p>This volume holds ate-api-server's serving certificate and the bundle that verifies it <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/ate-api-server.yaml#L325-L337'>manifests/ate-install/ate-api-server.yaml:325-337</a>:</p>
+<pre>- name: "servicedns"
+  projected:
+    sources:
+    - podCertificate:
+        signerName: servicedns.podcert.ate.dev/identity
+        keyType: ECDSAP256
+        credentialBundlePath: credential-bundle.pem
+    - clusterTrustBundle:
+        signerName: servicedns.podcert.ate.dev/identity
+        labelSelector:
+          matchLabels:
+            podcert.ate.dev/canarying: live
+        path: trust-bundle.pem</pre>
+
+  <h3>Step through</h3>
+  <p>Follow a pod certificate and a trust bundle to the files in the pod. Click an arrow or a step, or use Prev and Next.</p>
+  <div class="bar" id="seqbar"></div>
+  <div class="legend"><span><span class="alt-swatch"></span>an alternative outcome, off the main path</span></div>
+  <div class="seqwrap" id="seq" data-hint="Scroll the diagram sideways to see every lane."></div>
+  <div class="bar"><button class="btn" id="prev">◀ Prev</button><button class="btn" id="next">Next ▶</button><span class="muted" id="stepinfo"></span></div>
+  <div id="seqLists">
+    <section data-lanes="ctrl kapi kubelet pod">
+      <h3>Pod certificate</h3>
+      <ol class="steps">
+        <li data-from="kubelet" data-to="kapi" data-label="create PCR with a stub CSR">A pod with a <code>podCertificate</code> source starts on a node. kubelet generates a key pair and creates a PCR in the pod's namespace. The PCR names the signer, the pod, its ServiceAccount and its node.
+          <div class="extra">The stub CSR is empty apart from the public key. kubelet signs it with the private key. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/core/v1/types.go#L2238-L2246'>vendor/k8s.io/api/core/v1/types.go:2238-2246</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L449-L487'>vendor/k8s.io/api/certificates/v1/types.go:449-487</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L506-L512'>vendor/k8s.io/api/certificates/v1/types.go:506-512</a></div></li>
+        <li data-from="kapi" data-to="kapi" data-label="attest pod, ServiceAccount, node">kube-apiserver checks the PCR before it stores it. For a PCR from kubelet, the pod, ServiceAccount and node must exist and belong together. Any other client needs RBAC permission to create PCRs, and may then name any identity.
+          <div class="extra">The podidentity signer takes the identity from the PCR spec alone. kube-apiserver also verifies the CSR signature. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L95-L100'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:95-100</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/signercontroller/signercontroller.go#L178-L179'>cmd/podcertcontroller/internal/signercontroller/signercontroller.go:178-179</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L506-L512'>vendor/k8s.io/api/certificates/v1/types.go:506-512</a></div></li>
+        <li data-from="kapi" data-to="ctrl" data-label="watch: new PCR">podcertcontroller watches PCRs in every namespace. Each signer's controller skips a PCR for another signer, and one that already has an <code>Issued</code>, <code>Denied</code> or <code>Failed</code> condition.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podcertificate/client.go#L53-L61'>cmd/podcertcontroller/internal/podcertificate/client.go:53-61</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/signercontroller/signercontroller.go#L72-L94'>cmd/podcertcontroller/internal/signercontroller/signercontroller.go:72-94</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/signercontroller/signercontroller.go#L171-L190'>cmd/podcertcontroller/internal/signercontroller/signercontroller.go:171-190</a></div></li>
+        <li data-from="ctrl" data-to="ctrl" data-label="sign with the active CA">The signer builds the certificate and signs it with the active CA of its pool. Each signer fills in different names.
+          <div class="extra">servicedns adds a DNS name for each Service that selects the pod, and podidentity adds the SPIFFE ID and the PodIdentity extension. postgres adds a database login as the Common Name. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/servicednssigner/servicednssigner.go#L109-L143'>cmd/podcertcontroller/internal/servicednssigner/servicednssigner.go:109-143</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L106-L157'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:106-157</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/postgressigner/postgressigner.go#L109-L143'>cmd/podcertcontroller/internal/postgressigner/postgressigner.go:109-143</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/localca/localca.go#L153-L191'>internal/localca/localca.go:153-191</a></div></li>
+        <li data-from="ctrl" data-to="kapi" data-label="status: Issued, chain, beginRefreshAt">The signer writes the chain into the PCR's status with an <code>Issued</code> condition. It sets <code>beginRefreshAt</code> 30 minutes before the certificate expires.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L175-L192'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:175-192</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L589-L616'>vendor/k8s.io/api/certificates/v1/types.go:589-616</a></div></li>
+        <li data-from="ctrl" data-to="kapi" data-label="status: Denied" data-alt><span class="tag">alternative</span> The postgres signer denies a PCR from any ServiceAccount except <code>ate-api-server</code> in its configured namespace.
+          <div class="extra">It also denies a PCR that names a login other than its two application logins. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/postgressigner/postgressigner.go#L99-L112'>cmd/podcertcontroller/internal/postgressigner/postgressigner.go:99-112</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/postgressigner/postgressigner.go#L184-L194'>cmd/podcertcontroller/internal/postgressigner/postgressigner.go:184-194</a></div></li>
+        <li data-from="kubelet" data-to="pod" data-label="write the credential bundle">kubelet reads the chain from the PCR. It writes one file at <code>credentialBundlePath</code>: a <code>PRIVATE KEY</code> block, then the certificate chain.
+          <div class="extra">Substrate's components read the file again on a TLS handshake when it has changed. They use a new certificate without a restart. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L565-L587'>vendor/k8s.io/api/certificates/v1/types.go:565-587</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/core/v1/types.go#L2267-L2282'>vendor/k8s.io/api/core/v1/types.go:2267-2282</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/credbundle/credbundle.go#L31-L54'>internal/credbundle/credbundle.go:31-54</a></div></li>
+        <li data-from="kubelet" data-to="kapi" data-label="from beginRefreshAt: a new PCR">At <code>beginRefreshAt</code>, kubelet starts to refresh the certificate. A PCR can't change once it is issued, so a refresh is a new PCR.
+          <div class="extra"><code>beginRefreshAt</code> is only a hint, and kubelet may refresh earlier or later. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L447-L448'>vendor/k8s.io/api/certificates/v1/types.go:447-448</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/certificates/v1/types.go#L598-L607'>vendor/k8s.io/api/certificates/v1/types.go:598-607</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md?plain=1#L183-L185'>docs/guides/authentication.md:183-185</a></div></li>
+      </ol>
+    </section>
+    <section data-lanes="setup ctrl kapi kubelet pod">
+      <h3>Trust bundle</h3>
+      <ol class="steps">
+        <li data-from="setup" data-to="kapi" data-label="create the CA pool Secrets">At install, ate-setup creates a CA pool Secret for each signer in <code>podcertificate-controller-system</code>: <code>service-dns-ca-pool</code>, <code>pod-identity-ca-pool</code> and <code>postgres-ca-pool</code>.
+          <div class="extra">Each pool starts with one self-signed Ed25519 root, valid for a year. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ate-setup/internal/steps/create.go#L101-L115'>cmd/ate-setup/internal/steps/create.go:101-115</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ate-setup/internal/steps/create.go#L303-L311'>cmd/ate-setup/internal/steps/create.go:303-311</a></div></li>
+        <li data-from="kapi" data-to="ctrl" data-label="Secrets mounted as files">podcertcontroller's pod mounts the three Secrets as files.
+          <div class="extra">Each signer reads its pool file again at most once a minute, so it follows a changed Secret without a restart. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/pod-certificate-controller.yaml#L188-L206'>manifests/ate-install/pod-certificate-controller.yaml:188-206</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/localca/localca.go#L76-L124'>internal/localca/localca.go:76-124</a></div></li>
+        <li data-from="ctrl" data-to="kapi" data-label="create or update the CTB">Every few seconds, podcertcontroller compares each signer's ClusterTrustBundle with its pool, and creates or updates it. The bundle holds the root of every CA in the pool.
+          <div class="extra">The bundle has the label <code>podcert.ate.dev/canarying: live</code>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/signercontroller/signercontroller.go#L113'>cmd/podcertcontroller/internal/signercontroller/signercontroller.go:113</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/signercontroller/signercontroller.go#L207-L261'>cmd/podcertcontroller/internal/signercontroller/signercontroller.go:207-261</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L60-L93'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:60-93</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/localca/localca.go#L193-L199'>internal/localca/localca.go:193-199</a></div></li>
+        <li data-from="kapi" data-to="kubelet" data-label="CTBs for signerName, labelSelector">For a pod with a <code>clusterTrustBundle</code> source, kubelet reads every CTB that matches its <code>signerName</code> and <code>labelSelector</code>.
+          <div class="extra">An unset selector matches nothing. Substrate's pods select <code>podcert.ate.dev/canarying: live</code>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/core/v1/types.go#L2197-L2208'>vendor/k8s.io/api/core/v1/types.go:2197-2208</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/controllers/workerpool_apply.go#L226-L231'>cmd/atecontroller/internal/controllers/workerpool_apply.go:226-231</a></div></li>
+        <li data-from="kubelet" data-to="pod" data-label="write the trust bundle file">kubelet merges the selected bundles into one file at <code>path</code>. It updates the file when a bundle changes.
+          <div class="extra">Components load the file again on the next connection, so they trust a new root without a restart. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/k8s.io/api/core/v1/types.go#L2197-L2201'>vendor/k8s.io/api/core/v1/types.go:2197-2201</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md?plain=1#L183-L185'>docs/guides/authentication.md:183-185</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/credbundle/credbundle.go#L56-L69'>internal/credbundle/credbundle.go:56-69</a></div></li>
+      </ol>
+    </section>
+  </div>
+</section>
+
+<section id="signers">
+  <h2>The three signers</h2>
+  <div class="tablewrap"><table>
+    <tr><th>Signer</th><th>Issues</th></tr>
+    <tr><td><code>servicedns.podcert.ate.dev/identity</code></td><td>A serving certificate with a DNS name <code>&lt;service&gt;.&lt;namespace&gt;.svc</code> for each Service that selects the pod. With no such Service, it issues nothing and retries <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/servicednssigner/servicednssigner.go#L101-L150'>cmd/podcertcontroller/internal/servicednssigner/servicednssigner.go:101-150</a>.</td></tr>
+    <tr><td><code>podidentity.podcert.ate.dev/identity</code></td><td>A client and server certificate with the pod's SPIFFE ID and the PodIdentity extension <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L116-L157'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:116-157</a>.</td></tr>
+    <tr><td><code>postgres.podcert.ate.dev/identity</code></td><td>A client certificate for a database login, only to the <code>ate-api-server</code> ServiceAccount. Anyone who can run a pod as that ServiceAccount can get either of its two logins <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/postgres.md?plain=1#L32-L38'>docs/guides/postgres.md:32-38</a>.</td></tr>
+  </table></div>
+
+  <details><summary>Which pods use each signer</summary><div>
+  <div class="tablewrap"><table>
+    <tr><th>Signer</th><th>Certificate</th><th>Trust bundle</th></tr>
+    <tr><td>servicedns</td><td>ate-api-server, atenet-router, atenet-egress, ate-idp-server and the bundled PostgreSQL</td><td>ate-api-server, atelet, atenet-router, atenet-egress, ate-controller and worker pods</td></tr>
+    <tr><td>podidentity</td><td>ate-api-server, atelet, atenet-router, atenet-egress, ate-controller and worker pods</td><td>The same, except ate-controller</td></tr>
+    <tr><td>postgres</td><td>ate-api-server</td><td>The bundled PostgreSQL</td></tr>
+  </table></div>
+  <p class="muted">Volumes: ate-api-server <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/ate-api-server.yaml#L325-L365'>manifests/ate-install/ate-api-server.yaml:325-365</a>, atelet <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/atelet.yaml#L431-L456'>manifests/ate-install/atelet.yaml:431-456</a>, atenet-router <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/atenet-router.yaml#L384-L412'>manifests/ate-install/atenet-router.yaml:384-412</a>, atenet-egress <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/atenet-egress.yaml#L1610-L1635'>manifests/ate-install/atenet-egress.yaml:1610-1635</a>, ate-controller <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/ate-controller.yaml#L152-L168'>manifests/ate-install/ate-controller.yaml:152-168</a>, ate-idp-server <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/ate-idp-server.yaml#L79-L86'>manifests/ate-install/ate-idp-server.yaml:79-86</a>, PostgreSQL <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/postgres/postgres.yaml#L225-L247'>manifests/ate-install/postgres/postgres.yaml:225-247</a>, and the worker pod template <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/controllers/workerpool_apply.go#L217-L245'>cmd/atecontroller/internal/controllers/workerpool_apply.go:217-245</a>.</p>
+  </div></details>
+
+  <details><summary>How CA rotation works</summary><div>
+  <ul>
+    <li><b>Leaf certificates.</b> A pod certificate lasts at most 24 hours. kubelet refreshes it from <code>beginRefreshAt</code>, and components use the new file on their next handshake <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L106-L114'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:106-114</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/credbundle/credbundle.go#L31-L54'>internal/credbundle/credbundle.go:31-54</a>.</li>
+    <li><b>CA pools.</b> A pool can hold several CAs. One CA signs, and the trust bundle lists the roots of all of them <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/localca/localca.go#L49-L74'>internal/localca/localca.go:49-74</a>. The <code>localca</code> package comment describes a rotation: add a new CA that doesn't sign, wait until every trust bundle has its root, and make it the signing CA. Then wait until the old CA's certificates expire, and remove the old CA <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/localca/localca.go#L55-L62'>internal/localca/localca.go:55-62</a>.</li>
+    <li><b>Tools.</b> <code>kubectl ate admin make-ca-pool</code> creates a pool. Its commands that add, activate and remove keys work on the actor JWT pool only <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/kubectl-ate/internal/cmd/admin.go#L50-L52'>cmd/kubectl-ate/internal/cmd/admin.go:50-52</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/kubectl-ate/internal/cmd/admin.go#L145-L216'>cmd/kubectl-ate/internal/cmd/admin.go:145-216</a>.</li>
+  </ul>
+  </div></details>
+
+  <h2>Who checks whom</h2>
+  <p>A pod certificate proves which pod and ServiceAccount hold the key. Any pod can get a podidentity certificate, so a server also checks the client's identity <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L462-L463'>cmd/atelet/main.go:462-463</a>.</p>
+  <ul>
+    <li>ate-api-server verifies a client certificate against the podidentity trust bundle. The SPIFFE ID becomes the caller's principal, and authorization checks what it may do <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/main.go#L549-L587'>cmd/ateapi/main.go:549-587</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md?plain=1#L15-L18'>docs/guides/authentication.md:15-18</a>.</li>
+    <li>atelet serves its <code>Atelet</code> service only to ate-api-server's SPIFFE ID <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L105-L107'>cmd/atelet/main.go:105-107</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L458-L466'>cmd/atelet/main.go:458-466</a>.</li>
+    <li>atelet serves <code>WorkerSupport</code> on a Unix socket on the node. It accepts only a worker pod whose certificate names atelet's own node <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L517-L531'>cmd/atelet/main.go:517-531</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/workersupport.go#L87-L103'>cmd/atelet/workersupport.go:87-103</a>. The worker checks that the peer on that socket presents atelet's SPIFFE ID and the same node <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateletdial/ateletdial.go#L33-L86'>internal/ateletdial/ateletdial.go:33-86</a>.</li>
+    <li>atunnel's ingress accepts only atenet-router's SPIFFE ID <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L66-L67'>internal/atunnel/tunnel.go:66-67</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/ingress/ingress.go#L138-L148'>internal/atunnel/ingress/ingress.go:138-148</a>. atenet-router checks atunnel's SPIFFE ID against the actor's assignment <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/ingress/ingress.go#L131-L142'>cmd/atenet/internal/router/ingress/ingress.go:131-142</a>. See <a href='request-path.html'>How a request reaches an actor</a>.</li>
+  </ul>
+  <div class="callout"><b>The node name comes from the PCR.</b> The PodIdentity extension copies the node name from the PCR spec. kube-apiserver attests it only for kubelet's requests. atelet's checks rely on it, and ate-api-server reads the calling atelet's node from it <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go#L144-L157'>cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:144-157</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/ateletauth/ateletauth.go#L35-L42'>cmd/ateapi/internal/ateletauth/ateletauth.go:35-42</a>.</div>
+  <p>Upstream guides: <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/security/identity.md'>Identity overview</a>, <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md'>Authentication</a>.</p>
+</section>
+
+</main>
+<footer>
+  <p>This is an unofficial guide. It is not Agent Substrate project documentation. See the <a href="https://github.com/agent-substrate/substrate">Substrate repository</a> and the <a href="https://ate.dev/docs/">Substrate docs</a>.</p>
+  <p>Verified against <a href="https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4"><code>dee4d2c</code></a> (2026-12-01). Code links are pinned to that commit. Licensed under Apache-2.0.</p>
+</footer>
+<script src="site.js?v=9e719762"></script>
+<script>
+setupSequenceSet({
+  lists: document.getElementById("seqLists"),
+  bar: document.getElementById("seqbar"),
+  diagram: document.getElementById("seq"),
+  lanes: {
+    setup: { id: "setup", label: "ate-setup", sub: "installer" },
+    ctrl: { id: "ctrl", label: "podcertcontroller", sub: "signers" },
+    kapi: { id: "kapi", label: "kube-apiserver", sub: "PCRs, CTBs" },
+    kubelet: { id: "kubelet", label: "kubelet", sub: "on the pod's node" },
+    pod: { id: "pod", label: "pod", sub: "its containers" },
+  },
+  title: name => `Sequence of messages for a ${name.toLowerCase()}`,
+  prev: document.getElementById("prev"),
+  next: document.getElementById("next"),
+  info: document.getElementById("stepinfo"),
+  gap: 190,
+});
+setupTabs();
+</script>
+</body>
+</html>

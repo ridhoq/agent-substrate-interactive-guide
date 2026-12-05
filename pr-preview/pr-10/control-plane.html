@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside the control plane · Agent Substrate interactive guide</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=f0aef2c3">
+</head>
+<body>
+<header>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / <a href="index.html#inside-the-components">Inside the components</a></div>
+  <h1>Inside the control plane</h1>
+  <p>What ate-api-server is made of, where it keeps its state, and the steps it takes to resume and suspend an actor.</p>
+  <p class="readfirst">Read first: <a href="runtime-boundary.html">The runtime boundary</a>.</p>
+</header>
+<nav id="tabs">
+  <button data-tab="map" class="active">Components</button>
+  <button data-tab="data">Where state lives</button>
+  <button data-tab="flow">Resume and suspend</button>
+  <button data-tab="states">Actor states</button>
+</nav>
+<main>
+
+<section id="map" class="active">
+  <p>The control plane is <b>ate-api-server</b>. It serves the Control API, records every actor and worker in PostgreSQL, and calls atelet on a node to start or stop an actor there. The install runs two replicas <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/ate-api-server.yaml#L68-L73'>manifests/ate-install/ate-api-server.yaml:68-73</a>. Leases in PostgreSQL keep two operations, on any replica, off the same actor. Click a component to see what it does and where it is in the code.</p>
+  <div class="legend">
+    <span><span class="badge b-binary">ate-api-server</span> part of the ate-api-server process</span>
+    <span><span class="badge b-na">outside</span> another process or service</span>
+  </div>
+  <div class="row">
+    <div class="grow" id="mapRoot">
+      <div class="box control" data-group="control">
+        <h2 class="title">ate-api-server (one process per replica)</h2>
+        <div class="comps">
+          <section class="cdef" data-id="control" data-kind="api">
+            <h3>Control service (controlapi)</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>The public gRPC API: atespaces, access policies, actor templates, actors, egress policies, tags and workers. A lifecycle call such as <code>ResumeActor</code> validates the request and runs a workflow. A plain read such as <code>GetActor</code> goes to the store.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L25'>api/ateapi/v1/ateapi.proto:25</a> service Control</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L486-L506'>cmd/ateapi/internal/controlapi/actor.go:486-506</a> ResumeActor</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L218-L220'>cmd/ateapi/internal/controlapi/actor.go:218-220</a> GetActor</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/server/server.go#L210-L211'>cmd/ateapi/internal/server/server.go:210-211</a> registered services</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="authn" data-kind="api">
+            <h3>apiauthn (authentication)</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>The first interceptor on every call. It turns the caller's credential into a principal: the SPIFFE ID in a client certificate, or else the subject of a bearer JWT from a configured issuer. A call with neither gets <code>Unauthenticated</code>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/apiauthn/apiauthn.go#L15-L19'>cmd/ateapi/internal/apiauthn/apiauthn.go:15-19</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/server/server.go#L178-L185'>cmd/ateapi/internal/server/server.go:178-185</a> interceptor order</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md?plain=1#L11-L23'>docs/guides/authentication.md:11-23</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="authz" data-kind="api">
+            <h3>authz (embedded OpenFGA)</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>Checks every Control call against an OpenFGA model. OpenFGA runs inside ate-api-server and keeps its data in the same PostgreSQL. Each RPC needs a rule in <code>defaultRPCPermissions</code>, and an RPC without one is denied. An access policy gives a person owner or viewer on the global scope, or owner, editor or viewer on one atespace. Substrate's own components hold system roles, such as <code>ingress_router</code> and <code>atelet</code>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/authz/interceptor.go#L27-L41'>cmd/ateapi/internal/authz/interceptor.go:27-41</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/authz/model.fga#L41-L54'>cmd/ateapi/internal/authz/model.fga:41-54</a> global roles</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/authz/model.fga#L73-L85'>cmd/ateapi/internal/authz/model.fga:73-85</a> atespace roles</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/authz/authz_util.go#L183-L193'>cmd/ateapi/internal/authz/authz_util.go:183-193</a> OpenFGA on the same pool</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authorization.md?plain=1#L19-L31'>docs/guides/authorization.md:19-31</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authorization.md?plain=1#L112-L131'>docs/guides/authorization.md:112-131</a> roles</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="workflow" data-kind="api">
+            <h3>Workflow engine (ActorWorkflow, WorkerWorkflow)</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>Runs each operation that takes several steps: resume, suspend, revert and delete an actor, tag a snapshot, delete a template, crash an actor its worker reported, delete a worker, and release the actors of a restarted worker. Each step first reads the persisted record and skips work that is already done. A retried call then continues where the last attempt stopped.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow.go#L47-L51'>cmd/ateapi/internal/controlapi/workflow.go:47-51</a> the ensure pattern</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow.go#L104-L121'>cmd/ateapi/internal/controlapi/workflow.go:104-121</a> ActorWorkflow</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow.go#L199-L214'>cmd/ateapi/internal/controlapi/workflow.go:199-214</a> WorkerWorkflow</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/tree/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi'>cmd/ateapi/internal/controlapi/</a> workflow_*.go</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="lease" data-kind="api">
+            <h3>Leases</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>A lease is a row in the <code>leases</code> table. While an operation holds it, no other operation can take the same key. An actor's key is <code>lease:actor:&lt;atespace&gt;:&lt;name&gt;</code>. Tags, templates and workers have keys of their own. A lease expires 30 s after its last renewal, and a background loop renews it every 10 s. If renewal fails, the operation's context is canceled. A caller that finds the key held gets <code>Aborted</code>: "another operation is in progress".</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/lease.go#L29-L31'>cmd/ateapi/internal/store/atepg/lease.go:29-31</a> TTL</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/lease.go#L118-L135'>cmd/ateapi/internal/store/atepg/lease.go:118-135</a> acquire</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/lease.go#L137-L166'>cmd/ateapi/internal/store/atepg/lease.go:137-166</a> renewal</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow.go#L249-L275'>cmd/ateapi/internal/controlapi/workflow.go:249-275</a> keys, Aborted</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="sched" data-kind="api">
+            <h3>Scheduler (scheduling)</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>Picks a worker for an actor from the worker cache. A worker qualifies if it is <code>ACTIVE</code> and registered, runs the sandbox class of the actor's snapshot, can restore a memory snapshot's runtime, sits on the node that holds a local snapshot, and matches the template's and the actor's worker selectors. Among qualifying workers with room, it samples two at random and takes the less loaded one. It returns <code>ErrNoCapacity</code> when none has room, and <code>ErrDoesNotFit</code> when the actor is larger than every qualifying worker.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/scheduling/scheduling.go#L33-L77'>cmd/ateapi/internal/scheduling/scheduling.go:33-77</a> Constraints, errors</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/scheduling/scheduling.go#L126-L169'>cmd/ateapi/internal/scheduling/scheduling.go:126-169</a> Schedule</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/scheduling/scheduling.go#L273-L299'>cmd/ateapi/internal/scheduling/scheduling.go:273-299</a> Applies</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L585-L604'>cmd/ateapi/internal/controlapi/workflow_resume.go:585-604</a> constraints of an actor</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="cache" data-kind="api">
+            <h3>Worker cache (workercache)</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>An in-memory copy of every Worker record, so the scheduler reads no rows. It lists the workers at startup, then applies the events from <code>WatchWorkers</code>, and lists them again every 5 minutes to repair missed events. The cache can be behind, so the bind checks the picked worker again in the database.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workercache/workercache.go#L15-L18'>cmd/ateapi/internal/workercache/workercache.go:15-18</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workercache/workercache.go#L97-L108'>cmd/ateapi/internal/workercache/workercache.go:97-108</a> Start</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workercache/workercache.go#L79-L82'>cmd/ateapi/internal/workercache/workercache.go:79-82</a> relist</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/server/server.go#L121-L124'>cmd/ateapi/internal/server/server.go:121-124</a> 5-minute relist</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L473-L490'>cmd/ateapi/internal/controlapi/workflow_resume.go:473-490</a> checked again at bind</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="workersvc" data-kind="api">
+            <h3>WorkerService (workerservice)</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>The RPCs atelet calls for the workers on its own node: <code>AcquireWorkerEpoch</code>, <code>RegisterWorker</code>, <code>SetWorkerSandboxRuntimes</code>, <code>MintWorkerActorCertificate</code>, <code>MintWorkerActorJwt</code>, <code>RequestActorSuspend</code>, <code>ReportActorSnapshotState</code> and <code>ReportActorCrashed</code>. atelet forwards a worker's registration, suspend requests and crash reports from WorkerSupport. A suspend request or a crash report runs the same workflow a Control call runs.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L2658-L2662'>api/ateapi/v1/ateapi.proto:2658-2662</a> service WorkerService</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/service.go#L38-L41'>cmd/ateapi/internal/workerservice/service.go:38-41</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/suspend.go#L48-L58'>cmd/ateapi/internal/workerservice/suspend.go:48-58</a> RequestActorSuspend</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/workersupport.go#L145-L150'>cmd/atelet/workersupport.go:145-150</a> atelet forwards RegisterWorker</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/workersupport.go#L286-L288'>cmd/atelet/workersupport.go:286-288</a> and RequestActorSuspend</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/workersupport.go#L360-L361'>cmd/atelet/workersupport.go:360-361</a> and ReportActorCrashed</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="recon" data-kind="api">
+            <h3>Reconcilers</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>Two background loops in every replica. <code>ActorTemplateReconciler</code> builds each template's golden snapshot: it creates a golden actor, resumes and suspends it, and keeps the snapshot as a tag. <code>CreateActor</code> starts a new actor from that tag when the request names no other. <code>WorkerAssignmentReconciler</code> finds workers whose registered epoch has risen, and crashes the actors the old worker process took with it. A lease per template, and one per worker, keep two replicas off the same item.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/server/server.go#L213-L226'>cmd/ateapi/internal/server/server.go:213-226</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/template_reconciler.go#L174-L190'>cmd/ateapi/internal/controlapi/template_reconciler.go:174-190</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L85-L89'>cmd/ateapi/internal/controlapi/actor.go:85-89</a> the golden tag</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/worker_assignment_reconciler.go#L43-L50'>cmd/ateapi/internal/controlapi/worker_assignment_reconciler.go:43-50</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_reconcile_assignments.go#L34-L41'>cmd/ateapi/internal/controlapi/workflow_reconcile_assignments.go:34-41</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="dialer" data-kind="api">
+            <h3>atelet dialer</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p>Finds the one atelet pod on a node in a Kubernetes pod informer, and dials it over mTLS, expecting that pod's UID. It caches one connection per atelet pod. When a node has no atelet, a workflow can read the Node to tell a deleted node from an atelet that is restarting.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/dialer.go#L156-L160'>cmd/ateapi/internal/controlapi/dialer.go:156-160</a> DialForAteletOnNode</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/dialer.go#L91-L94'>cmd/ateapi/internal/controlapi/dialer.go:91-94</a> NodeGone</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/server/server.go#L149-L155'>cmd/ateapi/internal/server/server.go:149-155</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="store" data-kind="api">
+            <h3>Store (atepg)</h3>
+            <span class="badge b-binary">ate-api-server</span>
+            <p><code>store.Interface</code>, implemented on PostgreSQL by <code>atepg.Persistence</code>. Each record is a row with a uid, a version and the resource as a serialized proto. An update names the uid and version it read, and fails with a conflict if either has changed. A write to a Worker also appends an event to <code>worker_outbox</code> in the same transaction, and that table feeds <code>WatchWorkers</code>. At startup the store applies the schema migrations under a PostgreSQL advisory lock, so replicas that start together migrate one at a time.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/store.go#L83-L102'>cmd/ateapi/internal/store/store.go:83-102</a> UpdateActor preconditions</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql#L24-L32'>cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql:24-32</a> the actors table</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/outbox.go#L15-L20'>cmd/ateapi/internal/store/atepg/outbox.go:15-20</a> the worker outbox</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/schema.go#L70-L88'>cmd/ateapi/internal/store/atepg/schema.go:70-88</a> migration lock</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/vendor/github.com/pressly/goose/v3/lock/postgres.go#L111'>vendor/github.com/pressly/goose/v3/lock/postgres.go:111</a> pg_try_advisory_lock</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="box pod" data-group="deps">
+        <h2 class="title">Beside it: storage and Kubernetes</h2>
+        <div class="comps">
+          <section class="cdef" data-id="pg" data-kind="na">
+            <h3>PostgreSQL</h3>
+            <span class="badge b-na">outside</span>
+            <p>Holds every Control API record, the leases, the worker outbox and OpenFGA's tables, all in one schema: <code>--postgres-schema</code>, <code>substrate</code> by default. ate-api-server needs PostgreSQL 13 or newer. For running the database, see the upstream <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/postgres.md'>Database Configuration</a> guide.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql#L120-L131'>cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql:120-131</a> leases, OpenFGA</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/main.go#L75'>cmd/ateapi/main.go:75</a> --postgres-schema</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/schema.go#L45-L54'>cmd/ateapi/internal/store/atepg/schema.go:45-54</a> version check</li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="objstore" data-kind="na">
+            <h3>object-store plugin (control sidecar)</h3>
+            <span class="badge b-na">outside</span>
+            <p>A sidecar in the ate-api-server pod. It serves the <code>ControlProvider</code> API on a Unix socket. Workflows call it to copy a whole snapshot when a tag is made, and to delete snapshots an actor no longer uses. ate-api-server itself never talks to object storage for snapshots.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/ate-api-server.yaml#L91-L101'>manifests/ate-install/ate-api-server.yaml:91-101</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow.go#L159-L171'>cmd/ateapi/internal/controlapi/workflow.go:159-171</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_tag.go#L504'>cmd/ateapi/internal/controlapi/workflow_tag.go:504</a> copy for a tag</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L395'>docs/concepts/architecture.md:395</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="kube" data-kind="na">
+            <h3>Kubernetes API</h3>
+            <span class="badge b-na">outside</span>
+            <p>ate-api-server watches atelet pods, to dial the atelet on a node, and reads Nodes, to tell when a node is gone. It also reads StorageClasses and CSIDriverConfigs for external volumes. It has no WorkerPool informer: it learns about workers from the Worker records.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/server/server.go#L126-L139'>cmd/ateapi/internal/server/server.go:126-139</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/server/server.go#L149-L153'>cmd/ateapi/internal/server/server.go:149-153</a> Node reads</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L163-L165'>docs/concepts/architecture.md:163-165</a></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="box actor" data-group="callers">
+        <h2 class="title">Callers and controllers</h2>
+        <div class="comps">
+          <section class="cdef" data-id="router" data-kind="na">
+            <h3>atenet-router</h3>
+            <span class="badge b-na">outside</span>
+            <p>Calls <code>ResumeActor</code> for each request it routes, then sends the request to the worker in the reply. While the reply is <code>ResourceExhausted</code>, <code>Unavailable</code> or <code>Aborted</code>, it parks the request and retries. See <a href='request-path.html'>How a request reaches an actor</a>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/ingress/ingress.go#L110-L111'>cmd/atenet/internal/router/ingress/ingress.go:110-111</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/request-parking.md?plain=1#L41-L63'>docs/concepts/request-parking.md:41-63</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="egressgw" data-kind="na">
+            <h3>atenet-egress</h3>
+            <span class="badge b-na">outside</span>
+            <p>The egress gateway. For each outbound tunnel it calls <code>GetActor</code> and <code>GetActorEgressPolicy</code>. See <a href='egress.html'>How an actor reaches the network</a>.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L152-L172'>cmd/atenet/internal/router/egress/egress.go:152-172</a></li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L185-L189'>cmd/atenet/internal/router/egress/egress.go:185-189</a></li>
+            </ul>
+          </section>
+          <section class="cdef" data-id="atecontroller" data-kind="na">
+            <h3>atecontroller</h3>
+            <span class="badge b-na">outside</span>
+            <p>A Kubernetes controller. It applies one Deployment per WorkerPool, named after the pool. It also runs controllers for NetworkPolicies, SandboxConfig protection and egress MITM trust. Its <code>workersync</code> loop keeps one Worker record per worker pod through the Control API: <code>CreateWorker</code> once the pod is scheduled, <code>MarkWorkerAvailable</code> or <code>MarkWorkerUnavailable</code> as the pod turns Ready or not, <code>DrainWorker</code> while it terminates, and <code>DeleteWorker</code> once it is gone.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/main.go#L250-L298'>cmd/atecontroller/main.go:250-298</a> controllers</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/controllers/workerpool_apply.go#L254'>cmd/atecontroller/internal/controllers/workerpool_apply.go:254</a> Deployment per pool</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/workersync/syncer.go#L335-L363'>cmd/atecontroller/internal/workersync/syncer.go:335-363</a> CreateWorker</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/workersync/syncer.go#L371-L404'>cmd/atecontroller/internal/workersync/syncer.go:371-404</a> available, unavailable</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/workersync/syncer.go#L534-L563'>cmd/atecontroller/internal/workersync/syncer.go:534-563</a> drain, delete</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="box node" data-group="node">
+        <h2 class="title">On each node</h2>
+        <div class="comps">
+          <section class="cdef" data-id="atelet" data-kind="na">
+            <h3>atelet</h3>
+            <span class="badge b-na">outside</span>
+            <p>Serves the <code>Atelet</code> service that workflows call on the actor's node: <code>Run</code>, <code>Checkpoint</code>, <code>Restore</code>, <code>PromoteSnapshot</code>, <code>DetachActor</code> and <code>Terminate</code>. It calls WorkerService for the workers on its node. See <a href='worker-components.html'>Inside a microVM worker</a> for what happens on the node.</p>
+            <b>Where</b>
+            <ul>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L462'>internal/proto/ateletpb/atelet.proto:462</a> service Atelet</li>
+              <li class="cite"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L405'>cmd/atelet/main.go:405</a> WorkerService client</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+    <aside class="detail" id="detail"><h3>Pick a component</h3><p class="muted">Each box shows what it does and where it lives in the code.</p></aside>
+  </div>
+</section>
+
+<section id="data">
+  <h2>Kubernetes for the infrastructure, PostgreSQL for the instances</h2>
+  <p>Substrate keeps its resources in two places. Kubernetes custom resources describe the infrastructure: WorkerPool and SandboxConfig. Everything that changes on the request path is a record in ate-api-server's PostgreSQL store. ActorTemplates are records too. You create them through the Control API, for example with <code>kubectl ate</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L257-L294'>docs/concepts/architecture.md:257-294</a>.</p>
+<figure>
+<div class="figwrap" data-hint="Scroll the diagram sideways to see all of it."><svg class="fig" viewBox="0 0 1040 450" style="min-width:740px" role="img" aria-labelledby="data-cap">
+  <defs>
+    <marker id="cp-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="cp-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="group" x="16" y="14" width="230" height="426" rx="12"/>
+  <text class="s" x="32" y="36">Kubernetes API</text>
+  <rect class="box f-node" x="36" y="56" width="190" height="48" rx="8"/><text class="t" x="131" y="76" text-anchor="middle">SandboxConfig</text><text class="s" x="131" y="94" text-anchor="middle">CRD, cluster-scoped</text>
+  <rect class="box f-node" x="36" y="168" width="190" height="48" rx="8"/><text class="t" x="131" y="188" text-anchor="middle">WorkerPool</text><text class="s" x="131" y="206" text-anchor="middle">CRD, in a namespace</text>
+  <rect class="box f-node" x="36" y="280" width="190" height="48" rx="8"/><text class="t" x="131" y="300" text-anchor="middle">Deployment</text><text class="s" x="131" y="318" text-anchor="middle">one per WorkerPool</text>
+  <rect class="box f-pod" x="36" y="376" width="190" height="48" rx="8"/><text class="t" x="131" y="396" text-anchor="middle">worker pods</text><text class="s" x="131" y="414" text-anchor="middle">ateworker-gvisor or -microvm</text>
+  <line class="edge" x1="131" y1="166" x2="131" y2="107" marker-end="url(#cp-ah)"/>
+  <text class="e" x="141" y="140">sandboxClasses</text>
+  <line class="edge" x1="131" y1="218" x2="131" y2="277" marker-end="url(#cp-ah)"/>
+  <text class="e" x="141" y="252">atecontroller</text>
+  <line class="edge" x1="131" y1="330" x2="131" y2="373" marker-end="url(#cp-ah)"/>
+  <text class="e" x="141" y="356">manages</text>
+
+  <rect class="group" x="346" y="14" width="680" height="426" rx="12"/>
+  <text class="s" x="362" y="36">PostgreSQL: ate-api-server's records</text>
+  <rect class="box f-control" x="636" y="56" width="150" height="48" rx="8"/><text class="t" x="711" y="76" text-anchor="middle">Atespace</text><text class="s" x="711" y="94" text-anchor="middle">atespaces</text>
+  <rect class="box f-control" x="386" y="168" width="150" height="48" rx="8"/><text class="t" x="461" y="188" text-anchor="middle">ActorTemplate</text><text class="s" x="461" y="206" text-anchor="middle">actor_templates</text>
+  <rect class="box f-control" x="636" y="168" width="150" height="48" rx="8"/><text class="t" x="711" y="188" text-anchor="middle">Actor</text><text class="s" x="711" y="206" text-anchor="middle">actors</text>
+  <rect class="box f-control" x="876" y="168" width="140" height="48" rx="8"/><text class="t" x="946" y="188" text-anchor="middle">Tag</text><text class="s" x="946" y="206" text-anchor="middle">tags</text>
+  <rect class="box f-control" x="386" y="280" width="150" height="48" rx="8"/><text class="t" x="461" y="300" text-anchor="middle">EgressPolicy</text><text class="s" x="461" y="318" text-anchor="middle">actor_egress_policies</text>
+  <rect class="box f-control" x="636" y="280" width="150" height="48" rx="8"/><text class="t" x="711" y="300" text-anchor="middle">ActorAssignment</text><text class="s" x="711" y="318" text-anchor="middle">worker_assignments</text>
+  <rect class="box f-control" x="876" y="280" width="140" height="48" rx="8"/><text class="t" x="946" y="300" text-anchor="middle">Worker</text><text class="s" x="946" y="318" text-anchor="middle">workers</text>
+  <line class="edge" x1="711" y1="166" x2="711" y2="107" marker-end="url(#cp-ah)"/>
+  <text class="e" x="721" y="140">atespace</text>
+  <line class="edge" x1="486" y1="166" x2="632" y2="96" marker-end="url(#cp-ah)"/>
+  <line class="edge" x1="920" y1="166" x2="790" y2="96" marker-end="url(#cp-ah)"/>
+  <line class="edge" x1="634" y1="192" x2="539" y2="192" marker-end="url(#cp-ah)"/>
+  <text class="e" x="586" y="184" text-anchor="middle">actor_template</text>
+  <line class="edge dash" x1="788" y1="192" x2="873" y2="192" marker-end="url(#cp-ahd)"/>
+  <text class="d" x="831" y="184" text-anchor="middle">source_tag</text>
+  <line class="edge" x1="520" y1="278" x2="646" y2="220" marker-end="url(#cp-ah)"/>
+  <text class="e" x="461" y="270" text-anchor="middle">one per actor</text>
+  <line class="edge" x1="711" y1="278" x2="711" y2="219" marker-end="url(#cp-ah)"/>
+  <text class="e" x="721" y="252">actor_uid</text>
+  <line class="edge" x1="788" y1="304" x2="873" y2="304" marker-end="url(#cp-ah)"/>
+  <text class="e" x="831" y="296" text-anchor="middle">worker_name</text>
+  <line class="edge dash" x1="384" y1="192" x2="229" y2="192" marker-end="url(#cp-ahd)"/>
+  <text class="d" x="296" y="184" text-anchor="middle">worker_selector</text>
+  <text class="s" x="296" y="210" text-anchor="middle">pool labels</text>
+  <path class="edge dash" d="M228,400 H946 V331" marker-end="url(#cp-ahd)"/>
+  <text class="d" x="620" y="392" text-anchor="middle">workersync: one Worker per worker pod</text>
+</svg></div>
+<figcaption id="data-cap">Kubernetes holds SandboxConfig and WorkerPool. atecontroller applies a Deployment for each WorkerPool, and its workersync loop records one Worker in PostgreSQL for each worker pod. ActorTemplate, Actor and Tag each live in one atespace. An Actor names its ActorTemplate, and can start from a Tag's snapshot. An ActorTemplate's worker_selector matches WorkerPool labels. Each actor has at most one EgressPolicy. An ActorAssignment row binds one Actor to one Worker. The second line in each record's box is its table.</figcaption>
+</figure>
+
+  <h3>The records</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Resource</th><th>Kept in</th><th>What to know</th></tr>
+    <tr><td>WorkerPool</td><td>Kubernetes, namespaced</td><td>A set of warm worker pods: image, replica count and sandbox class. workersync copies the pool's labels onto each of its Worker records <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/workersync/syncer.go#L343-L354'>cmd/atecontroller/internal/workersync/syncer.go:343-354</a>.</td></tr>
+    <tr><td>SandboxConfig</td><td>Kubernetes, cluster-scoped</td><td>The runtime versions and assets for one sandbox class. Each WorkerPool resolves one for its class <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L270-L272'>docs/concepts/architecture.md:270-272</a>.</td></tr>
+    <tr><td>Atespace</td><td><code>atespaces</code></td><td>The namespace for actors, templates and tags. Its rows are referenced with <code>ON DELETE RESTRICT</code>, so it can't be deleted while it holds any of them <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql#L17-L64'>cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql:17-64</a>.</td></tr>
+    <tr><td>ActorTemplate</td><td><code>actor_templates</code></td><td>What to run: containers, resources, snapshot settings and worker selector.</td></tr>
+    <tr><td>Actor</td><td><code>actors</code></td><td>One instance of a template. Its status holds the state, the <code>worker_assignment</code> while it has a worker, the <code>assigned_node</code> that holds its worker or local snapshot, and its snapshots <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L891-L950'>api/ateapi/v1/ateapi.proto:891-950</a>.</td></tr>
+    <tr><td>EgressPolicy</td><td><code>actor_egress_policies</code></td><td>At most one per actor. Its row is deleted with the actor's <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql#L34-L43'>cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql:34-43</a>. See <a href='egress.html#policy'>The egress policy</a>.</td></tr>
+    <tr><td>Tag</td><td><code>tags</code></td><td>A name for a snapshot. It keeps its own copy of the snapshot, so it outlives the actor that took it <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L578-L583'>docs/concepts/architecture.md:578-583</a>.</td></tr>
+    <tr><td>Worker</td><td><code>workers</code></td><td>One worker pod. Its status holds its state (<code>ACTIVE</code>, <code>UNAVAILABLE</code> or <code>DRAINING</code>), its capacity and what is allocated, its pod IPs, and the epoch of its current worker process <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L2366-L2455'>api/ateapi/v1/ateapi.proto:2366-2455</a>. Only an <code>ACTIVE</code> worker takes new actors <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/scheduling/scheduling.go#L273-L276'>cmd/ateapi/internal/scheduling/scheduling.go:273-276</a>.</td></tr>
+    <tr><td>ActorAssignment</td><td><code>worker_assignments</code></td><td>One row per actor that has a worker, keyed by the actor's UID. It records what the actor books from the worker's capacity <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql#L75-L87'>cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql:75-87</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L2651-L2655'>api/ateapi/v1/ateapi.proto:2651-2655</a>.</td></tr>
+    <tr><td>AccessPolicy</td><td><code>global_access_policy</code>, <code>atespace_access_policies</code></td><td>Who holds which role. ate-api-server writes the matching OpenFGA tuples in the same transaction as an access policy or atespace change <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/atepg.go#L371-L374'>cmd/ateapi/internal/store/atepg/atepg.go:371-374</a>.</td></tr>
+  </table></div>
+
+  <h3>How the store keeps records consistent</h3>
+  <ul>
+    <li>Every update carries the uid and version the caller read. If either has changed, the update fails with a conflict, and the workflow reports <code>Aborted</code> or reads again <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/store.go#L83-L102'>cmd/ateapi/internal/store/store.go:83-102</a>.</li>
+    <li>An assignment row is written only in the same transaction as its Actor, and the Worker's allocation moves with it. So an Actor names a Worker exactly while the Worker holds its assignment <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/store.go#L299-L303'>cmd/ateapi/internal/store/store.go:299-303</a>.</li>
+    <li><code>BindActorToWorker</code> locks the Worker's row, asks the workflow whether the worker still has room, inserts the assignment, adds to the allocation and updates the Actor, all in one transaction <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/worker_assignment.go#L94-L129'>cmd/ateapi/internal/store/atepg/worker_assignment.go:94-129</a>. Two resumes can't both take the last place on a worker.</li>
+    <li>Each Worker write appends an event to <code>worker_outbox</code> in the same transaction. Each replica polls the table, so its worker cache sees a change only if it committed <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/outbox.go#L71-L79'>cmd/ateapi/internal/store/atepg/outbox.go:71-79</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql#L89-L97'>cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql:89-97</a>.</li>
+    <li>Leases are rows in the same database, so every replica sees them <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql#L120-L124'>cmd/ateapi/internal/store/atepg/migrations/000001_initial.sql:120-124</a>.</li>
+  </ul>
+  <div class="callout">The upstream architecture doc gives three reasons for the split. The Kubernetes API server is not built to store millions of records that change often. A fast resume needs quick reads and an atomic worker assignment. And infrastructure kept as Kubernetes objects stays under Kubernetes RBAC, auditing and policy <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L296-L315'>docs/concepts/architecture.md:296-315</a>.</div>
+  <p class="muted">This page doesn't cover running PostgreSQL. For a bundled or external database, roles and certificate logins, see the upstream <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/postgres.md'>Database Configuration</a> guide.</p>
+</section>
+
+<section id="flow">
+  <p>Follow one resume and one suspend through ate-api-server. Each arrow is a message, and dashed arrows are alternative outcomes. Click an arrow or a step, or use Prev and Next.</p>
+  <div class="bar" id="seqbar"></div>
+  <div class="legend"><span><span class="alt-swatch"></span>an alternative outcome, off the main path</span></div>
+  <div class="seqwrap" id="seq" data-hint="Scroll the diagram sideways to see every lane."></div>
+  <div class="bar"><button class="btn" id="prev">◀ Prev</button><button class="btn" id="next">Next ▶</button><span class="muted" id="stepinfo"></span></div>
+  <div id="seqLists">
+    <section data-lanes="caller api pg atelet">
+      <h2>Resume</h2>
+      <ol class="steps">
+        <li data-from="caller" data-to="api" data-label="ResumeActor(atespace/name)">atenet-router, or another Control API client, calls <code>ResumeActor</code> with the actor's atespace and name.
+          <div class="extra">The router calls it for every request it routes, even when the actor is already running. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L486-L506'>cmd/ateapi/internal/controlapi/actor.go:486-506</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L76-L79'>cmd/ateapi/internal/controlapi/workflow_resume.go:76-79</a></div></li>
+        <li data-from="api" data-to="pg" data-label="GetActor, without a lease">ate-api-server reads the actor before it takes a lease.
+          <div class="extra">The common case of a running actor then writes no lease row. Anything that needs work is read again under the lease. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L76-L86'>cmd/ateapi/internal/controlapi/workflow_resume.go:76-86</a></div></li>
+        <li data-from="api" data-to="caller" data-label="RUNNING: actor, resumed=false" data-alt><span class="tag">alternative</span> If the actor is already <code>RUNNING</code>, <code>ResumeActor</code> returns it at once, with <code>resumed</code> false.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L84-L86'>cmd/ateapi/internal/controlapi/workflow_resume.go:84-86</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L1871-L1877'>api/ateapi/v1/ateapi.proto:1871-1877</a></div></li>
+        <li data-from="api" data-to="pg" data-label="AcquireLease lease:actor:…">Take the actor's lease: a row in <code>leases</code> with the key <code>lease:actor:&lt;atespace&gt;:&lt;name&gt;</code>.
+          <div class="extra">The insert succeeds only if no unexpired row holds the key. The lease is renewed in the background until the workflow ends. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/store/atepg/lease.go#L118-L135'>cmd/ateapi/internal/store/atepg/lease.go:118-135</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow.go#L264-L271'>cmd/ateapi/internal/controlapi/workflow.go:264-271</a></div></li>
+        <li data-from="api" data-to="caller" data-label="Aborted: lease held" data-alt><span class="tag">alternative</span> If another operation holds the lease, <code>ResumeActor</code> fails with <code>Aborted</code>.
+          <div class="extra">The message is "another operation is in progress for this actor". The router parks the request and retries. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow.go#L249-L258'>cmd/ateapi/internal/controlapi/workflow.go:249-258</a></div></li>
+        <li data-from="api" data-to="pg" data-label="read actor and template">Under the lease, read the actor again, and its ActorTemplate.
+          <div class="extra">If the actor became <code>RUNNING</code> in the meantime, return it. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L94-L100'>cmd/ateapi/internal/controlapi/workflow_resume.go:94-100</a></div></li>
+        <li data-from="api" data-to="api" data-label="Schedule: pick a worker">The scheduler picks a worker from the worker cache that meets the actor's constraints and has room.
+          <div class="extra">The constraints come from the actor's latest snapshot and its template: sandbox class, runtime, worker selectors, CPU and memory limits, and the node that holds a local snapshot. If no worker can restore a memory snapshot's runtime, an actor that isn't pinned to a node is scheduled again without that requirement. It then restores without its memory state. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L585-L604'>cmd/ateapi/internal/controlapi/workflow_resume.go:585-604</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L427-L436'>cmd/ateapi/internal/controlapi/workflow_resume.go:427-436</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L633-L654'>cmd/ateapi/internal/controlapi/workflow_resume.go:633-654</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L793-L803'>cmd/ateapi/internal/controlapi/workflow_resume.go:793-803</a></div></li>
+        <li data-from="api" data-to="caller" data-label="ResourceExhausted: no room" data-alt><span class="tag">alternative</span> If no worker has room, <code>ResumeActor</code> fails with <code>ResourceExhausted</code>. If the actor is larger than every qualifying worker, it fails with <code>FailedPrecondition</code>.
+          <div class="extra">An actor pinned to the node that holds its local snapshot gets one more try first. ate-api-server asks that node's atelet to detach the actor (<code>DetachActor</code>), which removes the pin, and schedules again on any node. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L437-L449'>cmd/ateapi/internal/controlapi/workflow_resume.go:437-449</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L108-L116'>cmd/ateapi/internal/controlapi/workflow_resume.go:108-116</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume_detach.go#L37-L49'>cmd/ateapi/internal/controlapi/workflow_resume_detach.go:37-49</a></div></li>
+        <li data-from="api" data-to="pg" data-label="BindActorToWorker: RESUMING">In one transaction, lock the Worker's row, check again that it has room, insert the <code>worker_assignments</code> row, add to the Worker's allocation, and set the actor <code>RESUMING</code> with its <code>worker_assignment</code>.
+          <div class="extra">A bind that loses a race for the worker picks again, for about 0.5 to 1 s. A retried resume that finds the actor <code>RESUMING</code> checks the recorded worker and skips this step. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L473-L500'>cmd/ateapi/internal/controlapi/workflow_resume.go:473-500</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L319-L328'>cmd/ateapi/internal/controlapi/workflow_resume.go:319-328</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L244-L251'>cmd/ateapi/internal/controlapi/workflow_resume.go:244-251</a></div></li>
+        <li data-from="api" data-to="atelet" data-label="Run or Restore">Dial the atelet on the worker's node and call <code>Run</code> for an actor with no snapshot, or <code>Restore</code> for one with a snapshot.
+          <div class="extra">Each call carries a new execution UID, the workload spec from the template, the actor's resource limits and the egress gateway address. External volumes, if the actor has any, are attached to the node first. For what atelet and the worker do next, see <a href='worker-components.html#seq'>the Run and Restore sequences</a>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L121-L124'>cmd/ateapi/internal/controlapi/workflow_resume.go:121-124</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L735-L777'>cmd/ateapi/internal/controlapi/workflow_resume.go:735-777</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L805-L832'>cmd/ateapi/internal/controlapi/workflow_resume.go:805-832</a></div></li>
+        <li data-from="api" data-to="pg" data-label="atelet error: CRASHED" data-alt><span class="tag">alternative</span> If atelet fails the call, ate-api-server sets the actor <code>CRASHED</code> and releases its worker in one write.
+          <div class="extra">Not for <code>Unavailable</code>, <code>Canceled</code> or <code>DeadlineExceeded</code>, or after the workflow's own context ended. The actor then keeps its assignment for a retry. See <a href='runtime-boundary.html#errors'>When a call fails</a>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/crash.go#L58-L81'>cmd/ateapi/internal/controlapi/crash.go:58-81</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/crash.go#L119-L152'>cmd/ateapi/internal/controlapi/crash.go:119-152</a></div></li>
+        <li data-from="atelet" data-to="api" data-label="worker_epoch">atelet returns the epoch of the worker process that started the workload.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L777-L781'>cmd/ateapi/internal/controlapi/workflow_resume.go:777-781</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L832-L843'>cmd/ateapi/internal/controlapi/workflow_resume.go:832-843</a></div></li>
+        <li data-from="api" data-to="pg" data-label="FinalizeRunning: RUNNING">Read the actor and its Worker again. If that epoch is still the Worker's registered epoch, set the actor <code>RUNNING</code> with the epoch, the execution UID and the worker's pod IPs.
+          <div class="extra">If a newer worker process has registered, the old one exited and took the sandbox with it. The call fails with <code>Unavailable</code>, and a retry restores the actor again. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L864-L872'>cmd/ateapi/internal/controlapi/workflow_resume.go:864-872</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L890-L905'>cmd/ateapi/internal/controlapi/workflow_resume.go:890-905</a></div></li>
+        <li data-from="api" data-to="caller" data-label="actor: pod IPs, SPIFFE ID"><code>ResumeActor</code> returns the actor with <code>resumed</code> true. Its <code>worker_assignment</code> names the worker pod's IPs and SPIFFE ID.
+          <div class="extra">The router dials that worker and checks its identity. See <a href='request-path.html'>How a request reaches an actor</a>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L1019-L1026'>api/ateapi/v1/ateapi.proto:1019-1026</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L1050-L1057'>api/ateapi/v1/ateapi.proto:1050-1057</a></div></li>
+      </ol>
+    </section>
+    <section data-lanes="caller api pg atelet plugin">
+      <h2>Suspend</h2>
+      <ol class="steps">
+        <li data-from="caller" data-to="api" data-label="SuspendActor(mode)">A client calls <code>SuspendActor</code>. A worker can ask for a suspend with <code>RequestActorSuspend</code>, which runs this workflow too.
+          <div class="extra">The mode is sync or async, and async is the default. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L508-L527'>cmd/ateapi/internal/controlapi/actor.go:508-527</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L54-L61'>cmd/ateapi/internal/controlapi/workflow_suspend.go:54-61</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/suspend.go#L48-L58'>cmd/ateapi/internal/workerservice/suspend.go:48-58</a></div></li>
+        <li data-from="api" data-to="pg" data-label="AcquireLease lease:actor:…">Take the actor's lease. Unlike resume, suspend reads nothing before the lease.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L98-L102'>cmd/ateapi/internal/controlapi/workflow_suspend.go:98-102</a></div></li>
+        <li data-from="api" data-to="caller" data-label="Aborted: lease held" data-alt><span class="tag">alternative</span> If another operation holds the lease, <code>SuspendActor</code> fails with <code>Aborted</code>.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow.go#L252-L258'>cmd/ateapi/internal/controlapi/workflow.go:252-258</a></div></li>
+        <li data-from="api" data-to="pg" data-label="read actor and template">Read the actor and its ActorTemplate.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L140-L154'>cmd/ateapi/internal/controlapi/workflow_suspend.go:140-154</a></div></li>
+        <li data-from="api" data-to="caller" data-label="SUSPENDED: actor as it is" data-alt><span class="tag">alternative</span> An actor that is already <code>SUSPENDED</code> is returned as it is, in either mode.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L108-L114'>cmd/ateapi/internal/controlapi/workflow_suspend.go:108-114</a></div></li>
+        <li data-from="api" data-to="pg" data-label="MarkSuspending: SUSPENDING">Set the actor <code>SUSPENDING</code>. Raise <code>last_assigned_generation</code>, and add a snapshot entry for that generation with its object URI and a <code>PENDING</code> durable copy.
+          <div class="extra">The URI is under the actor's own prefix in object storage. The actor must be <code>RUNNING</code>, or <code>SUSPENDING</code> from an earlier attempt, which reuses this snapshot entry. Any other state fails with <code>FailedPrecondition</code>. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L162-L201'>cmd/ateapi/internal/controlapi/workflow_suspend.go:162-201</a></div></li>
+        <li data-from="api" data-to="atelet" data-label="Checkpoint(snapshot, upload mode)">Call atelet <code>Checkpoint</code> with the snapshot's UUID, generation and URI, the template's preferred fidelity, and an upload mode: <code>IMMEDIATE</code> for a sync suspend, <code>DEFERRED</code> for async.
+          <div class="extra">With <code>IMMEDIATE</code>, atelet uploads the files before it returns, then keeps a local copy too. With <code>DEFERRED</code>, it keeps the files on the node and uploads them later in the background. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L63-L69'>cmd/ateapi/internal/controlapi/workflow_suspend.go:63-69</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L241-L265'>cmd/ateapi/internal/controlapi/workflow_suspend.go:241-265</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L1146-L1175'>cmd/atelet/main.go:1146-1175</a></div></li>
+        <li data-from="api" data-to="pg" data-label="atelet error: CRASHED" data-alt><span class="tag">alternative</span> If <code>Checkpoint</code> fails, the actor crashes and frees its worker, with the same exceptions as in resume.
+          <div class="extra">An <code>Aborted</code> Checkpoint is a snapshot conflict. The actor keeps its worker for a retry. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L265-L271'>cmd/ateapi/internal/controlapi/workflow_suspend.go:265-271</a></div></li>
+        <li data-from="atelet" data-to="api" data-label="ActorSnapshotState">atelet returns the actor's snapshot state on the node: the snapshot it keeps locally, and the newest one it has made durable.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L1042-L1062'>internal/proto/ateletpb/atelet.proto:1042-1062</a></div></li>
+        <li data-from="api" data-to="pg" data-label="FinalizeSuspended: SUSPENDED">Read the actor again. Then, in one write, set it <code>SUSPENDED</code>, record the new snapshot, clear its <code>worker_assignment</code> and delete its <code>worker_assignments</code> row.
+          <div class="extra">A sync suspend marks the durable copy <code>COMPLETED</code>. If atelet kept the files, or the copy isn't durable yet, the snapshot keeps the node as its locality and <code>assigned_node</code> stays set. External volumes are detached before this step. If atelet's report conflicts with the record, the actor crashes instead. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L125-L127'>cmd/ateapi/internal/controlapi/workflow_suspend.go:125-127</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L366-L374'>cmd/ateapi/internal/controlapi/workflow_suspend.go:366-374</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L380-L401'>cmd/ateapi/internal/controlapi/workflow_suspend.go:380-401</a></div></li>
+        <li data-from="api" data-to="plugin" data-label="CleanupSnapshot: replaced snapshot">Delete the durable snapshots this suspend replaced, through the object-store plugin sidecar.
+          <div class="extra">A failure is only logged. The objects then stay until the actor is deleted. A snapshot borrowed from a tag is left alone. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L408-L414'>cmd/ateapi/internal/controlapi/workflow_suspend.go:408-414</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L452-L477'>cmd/ateapi/internal/controlapi/workflow_suspend.go:452-477</a></div></li>
+        <li data-from="api" data-to="caller" data-label="actor, SUSPENDED"><code>SuspendActor</code> returns the <code>SUSPENDED</code> actor.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L515-L527'>cmd/ateapi/internal/controlapi/actor.go:515-527</a></div></li>
+        <li data-from="atelet" data-to="api" data-label="ReportActorSnapshotState, later">After an async suspend, atelet uploads the snapshot in the background and reports it with <code>ReportActorSnapshotState</code>. ate-api-server then marks the durable copy <code>COMPLETED</code>.
+          <div class="extra">Later atelet detaches the actor from the node and reports that too, which clears the locality and <code>assigned_node</code>. <code>--snapshot-upload-delay</code> and <code>--snapshot-detach-delay</code> on atelet set when. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L2746-L2756'>api/ateapi/v1/ateapi.proto:2746-2756</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/snapshot_report.go#L39-L43'>cmd/ateapi/internal/controlapi/snapshot_report.go:39-43</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L135-L136'>cmd/atelet/main.go:135-136</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L508-L519'>docs/concepts/architecture.md:508-519</a></div></li>
+      </ol>
+    </section>
+  </div>
+
+  <h3>Where the snapshot is, and what that pins</h3>
+  <ul>
+    <li>A resume restores from the latest snapshot that is local to a node or has a completed durable copy. An actor with no snapshot boots from its template <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L606-L613'>cmd/ateapi/internal/controlapi/workflow_resume.go:606-613</a>.</li>
+    <li>While a suspended actor's snapshot is on a node, <code>assigned_node</code> names that node, and the scheduler places the actor only there <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L585-L590'>cmd/ateapi/internal/controlapi/workflow_resume.go:585-590</a>.</li>
+    <li>An async suspend returns before the snapshot is durable, so the snapshot is lost if the node fails before the background upload ends <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L74-L82'>docs/concepts/architecture.md:74-82</a>.</li>
+    <li>A sync suspend deletes the snapshot the actor held before. An async suspend keeps it until a newer one is durable <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/concepts/architecture.md?plain=1#L569-L573'>docs/concepts/architecture.md:569-573</a>.</li>
+  </ul>
+</section>
+
+<section id="states">
+  <h2>Actor states</h2>
+  <p>An actor's <code>status.state</code> is one of seven values. The enum also has <code>ACTOR_STATE_UNSPECIFIED</code>, the proto zero value, which a stored actor never has <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L879-L897'>api/ateapi/v1/ateapi.proto:879-897</a>.</p>
+<figure>
+<div class="figwrap" data-hint="Scroll the diagram sideways to see all of it."><svg class="fig" viewBox="0 0 980 490" style="min-width:700px" role="img" aria-labelledby="states-cap">
+  <defs>
+    <marker id="st-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="st-ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-dash" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <circle class="ah" cx="115" cy="28" r="7"/>
+  <line class="edge" x1="115" y1="36" x2="115" y2="77" marker-end="url(#st-ah)"/>
+  <text class="e" x="125" y="60">CreateActor</text>
+  <rect class="box f-node" x="40" y="80" width="150" height="46" rx="8"/><text class="t" x="115" y="100" text-anchor="middle">SUSPENDED</text><text class="s" x="115" y="117" text-anchor="middle">snapshot, no worker</text>
+  <rect class="box f-chip" x="300" y="80" width="150" height="46" rx="8"/><text class="t" x="375" y="100" text-anchor="middle">RESUMING</text><text class="s" x="375" y="117" text-anchor="middle">worker assigned</text>
+  <rect class="box f-node" x="560" y="80" width="150" height="46" rx="8"/><text class="t" x="635" y="100" text-anchor="middle">RUNNING</text><text class="s" x="635" y="117" text-anchor="middle">on a worker</text>
+  <rect class="box f-chip" x="560" y="210" width="150" height="46" rx="8"/><text class="t" x="635" y="230" text-anchor="middle">SUSPENDING</text><text class="s" x="635" y="247" text-anchor="middle">checkpoint running</text>
+  <rect class="box f-actor" x="800" y="210" width="150" height="46" rx="8"/><text class="t" x="875" y="230" text-anchor="middle">CRASHED</text><text class="s" x="875" y="247" text-anchor="middle">worker released</text>
+  <rect class="box f-chip" x="40" y="340" width="150" height="46" rx="8"/><text class="t" x="115" y="360" text-anchor="middle">REVERTING</text><text class="s" x="115" y="377" text-anchor="middle">discarding the run</text>
+  <rect class="box f-chip" x="300" y="420" width="150" height="46" rx="8"/><text class="t" x="375" y="440" text-anchor="middle">DELETING</text><text class="s" x="375" y="457" text-anchor="middle">cleaning up</text>
+
+  <line class="edge" x1="190" y1="103" x2="297" y2="103" marker-end="url(#st-ah)"/>
+  <text class="e" x="244" y="95" text-anchor="middle">ResumeActor</text>
+  <line class="edge" x1="450" y1="103" x2="557" y2="103" marker-end="url(#st-ah)"/>
+  <text class="e" x="504" y="95" text-anchor="middle">Run or Restore</text>
+  <text class="s" x="504" y="120" text-anchor="middle">succeeded</text>
+  <line class="edge" x1="635" y1="126" x2="635" y2="207" marker-end="url(#st-ah)"/>
+  <text class="e" x="645" y="171">SuspendActor</text>
+  <path class="edge" d="M560,233 H165 V129" marker-end="url(#st-ah)"/>
+  <text class="e" x="262" y="225" text-anchor="middle">Checkpoint succeeded</text>
+  <path class="edge dash" d="M375,78 C375,10 875,10 875,207" marker-end="url(#st-ahd)"/>
+  <text class="d" x="625" y="60" text-anchor="middle">failure</text>
+  <line class="edge dash" x1="712" y1="122" x2="808" y2="207" marker-end="url(#st-ahd)"/>
+  <line class="edge dash" x1="710" y1="233" x2="797" y2="233" marker-end="url(#st-ahd)"/>
+  <line class="edge" x1="572" y1="128" x2="190" y2="336" marker-end="url(#st-ah)"/>
+  <text class="e" x="478" y="198">RevertActor</text>
+  <path class="edge" d="M875,256 V363 H193" marker-end="url(#st-ah)"/>
+  <text class="e" x="700" y="355" text-anchor="middle">RevertActor</text>
+  <line class="edge" x1="95" y1="340" x2="95" y2="129" marker-end="url(#st-ah)"/>
+  <text class="e" x="85" y="240" text-anchor="end">done</text>
+  <line class="edge" x1="135" y1="126" x2="135" y2="337" marker-end="url(#st-ah)"/>
+  <text class="e" x="145" y="270">RevertActor,</text>
+  <text class="e" x="145" y="285">local snapshot</text>
+  <text class="s" x="150" y="447" text-anchor="middle">any state</text>
+  <line class="edge" x1="190" y1="443" x2="297" y2="443" marker-end="url(#st-ah)"/>
+  <text class="e" x="244" y="435" text-anchor="middle">DeleteActor</text>
+  <line class="edge" x1="450" y1="443" x2="515" y2="443" marker-end="url(#st-ah)"/>
+  <circle class="edge" cx="527" cy="443" r="9"/><circle class="ah" cx="527" cy="443" r="5"/>
+  <text class="s" x="545" y="447">record removed</text>
+</svg></div>
+<figcaption id="states-cap">An actor starts SUSPENDED. ResumeActor moves it to RESUMING when it binds a worker, and to RUNNING when atelet's Run or Restore succeeds. SuspendActor moves it to SUSPENDING and back to SUSPENDED once the checkpoint succeeds. Dashed arrows are failures, which end in CRASHED. RevertActor takes a RUNNING or CRASHED actor, or a SUSPENDED one with a local snapshot, through REVERTING back to SUSPENDED. DeleteActor marks an actor in any state DELETING, then removes its record. Green boxes are steady states, grey ones have a workflow in progress.</figcaption>
+</figure>
+
+  <h3>What moves an actor between states</h3>
+  <div class="tablewrap"><table>
+    <tr><th>From</th><th>To</th><th>What moves it</th></tr>
+    <tr><td>(new)</td><td>SUSPENDED</td><td><code>CreateActor</code>. With a source tag, or the template's golden tag, the actor starts out with that tag's snapshot <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L124-L144'>cmd/ateapi/internal/controlapi/actor.go:124-144</a>.</td></tr>
+    <tr><td>SUSPENDED</td><td>RESUMING</td><td><code>ResumeActor</code>, in the same transaction that binds the worker <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L494-L500'>cmd/ateapi/internal/controlapi/workflow_resume.go:494-500</a>.</td></tr>
+    <tr><td>RESUMING</td><td>RUNNING</td><td><code>ResumeActor</code>, after atelet <code>Run</code> or <code>Restore</code> returns and the worker's epoch still matches <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L890-L905'>cmd/ateapi/internal/controlapi/workflow_resume.go:890-905</a>.</td></tr>
+    <tr><td>RUNNING</td><td>SUSPENDING</td><td><code>SuspendActor</code>, or <code>RequestActorSuspend</code> from the actor's worker <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L166-L183'>cmd/ateapi/internal/controlapi/workflow_suspend.go:166-183</a>.</td></tr>
+    <tr><td>SUSPENDING</td><td>SUSPENDED</td><td><code>SuspendActor</code>, after atelet <code>Checkpoint</code> returns <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L380-L401'>cmd/ateapi/internal/controlapi/workflow_suspend.go:380-401</a>.</td></tr>
+    <tr><td>RESUMING, SUSPENDING</td><td>CRASHED</td><td>A failed atelet <code>Run</code>, <code>Restore</code> or <code>Checkpoint</code>, except a retryable one <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/crash.go#L58-L105'>cmd/ateapi/internal/controlapi/crash.go:58-105</a>. A retried resume whose worker is draining or no longer qualifies <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L352-L360'>cmd/ateapi/internal/controlapi/workflow_resume.go:352-360</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L382-L391'>cmd/ateapi/internal/controlapi/workflow_resume.go:382-391</a>. A restore whose snapshot's node is gone and has no upload <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L834-L840'>cmd/ateapi/internal/controlapi/workflow_resume.go:834-840</a>. A suspend whose snapshot can't be recorded <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_suspend.go#L350-L374'>cmd/ateapi/internal/controlapi/workflow_suspend.go:350-374</a>.</td></tr>
+    <tr><td>RUNNING</td><td>CRASHED</td><td><code>ReportActorCrashed</code> from the worker, when the sandbox died on its own <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_worker_crash.go#L30-L58'>cmd/ateapi/internal/controlapi/workflow_worker_crash.go:30-58</a>.</td></tr>
+    <tr><td>any state but DELETING, with a worker</td><td>CRASHED</td><td><code>DeleteWorker</code>, when the worker's pod is gone. A DELETING actor only loses its assignment <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_worker_delete.go#L228-L277'>cmd/ateapi/internal/controlapi/workflow_worker_delete.go:228-277</a>.</td></tr>
+    <tr><td>any state but RESUMING or DELETING, with a worker</td><td>CRASHED</td><td><code>WorkerAssignmentReconciler</code>, when a new worker process registers and the actor ran under an earlier one. A RESUMING actor is left to its resume <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_reconcile_assignments.go#L140-L184'>cmd/ateapi/internal/controlapi/workflow_reconcile_assignments.go:140-184</a>.</td></tr>
+    <tr><td>RUNNING, CRASHED, or SUSPENDED with a local snapshot</td><td>REVERTING</td><td><code>RevertActor</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_revert.go#L34-L50'>cmd/ateapi/internal/controlapi/workflow_revert.go:34-50</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_revert.go#L145-L161'>cmd/ateapi/internal/controlapi/workflow_revert.go:145-161</a>.</td></tr>
+    <tr><td>REVERTING</td><td>SUSPENDED</td><td><code>RevertActor</code>, after it terminates any sandbox and deletes in-progress snapshots. The actor goes back to its last durable snapshot, and its crash record is cleared <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_revert.go#L252-L277'>cmd/ateapi/internal/controlapi/workflow_revert.go:252-277</a>.</td></tr>
+    <tr><td>any</td><td>DELETING</td><td><code>DeleteActor</code> marks it <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_delete.go#L249-L264'>cmd/ateapi/internal/controlapi/workflow_delete.go:249-264</a>.</td></tr>
+    <tr><td>DELETING</td><td>(removed)</td><td><code>DeleteActor</code>, after it terminates the sandbox, detaches and deletes volumes, releases the worker and deletes the actor's snapshots. If a step fails, the record stays <code>DELETING</code> for a retry <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_delete.go#L48-L97'>cmd/ateapi/internal/controlapi/workflow_delete.go:48-97</a>.</td></tr>
+  </table></div>
+  <div class="callout"><b>A crashed actor can't resume.</b> <code>ResumeActor</code> takes an actor only from <code>SUSPENDED</code>, or <code>RESUMING</code> on a retry, and refuses any other state with <code>FailedPrecondition</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L244-L255'>cmd/ateapi/internal/controlapi/workflow_resume.go:244-255</a>. <code>RevertActor</code> returns a crashed actor to <code>SUSPENDED</code> first. A crash keeps the actor's in-progress snapshot entries, so a later revert or delete can remove the objects they name <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/crash.go#L146-L150'>cmd/ateapi/internal/controlapi/crash.go:146-150</a>.</div>
+  <p>The failure rules for each atelet call, from the worker up to ate-api-server, are on <a href='runtime-boundary.html#errors'>The runtime boundary</a>.</p>
+</section>
+
+</main>
+<footer>
+  <p>This is an unofficial guide. It is not Agent Substrate project documentation. See the <a href="https://github.com/agent-substrate/substrate">Substrate repository</a> and the <a href="https://ate.dev/docs/">Substrate docs</a>.</p>
+  <p>Verified against <a href="https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4"><code>dee4d2c</code></a> (2026-12-01). Code links are pinned to that commit. Licensed under Apache-2.0.</p>
+</footer>
+<script src="site.js?v=9e719762"></script>
+<script>
+setupComponentMap({
+  root: document.getElementById("mapRoot"),
+  detail: document.getElementById("detail"),
+  colors: { api: "var(--binary)", na: "var(--na)" },
+});
+setupSequenceSet({
+  lists: document.getElementById("seqLists"),
+  bar: document.getElementById("seqbar"),
+  diagram: document.getElementById("seq"),
+  lanes: {
+    caller: { id: "caller", label: "caller", sub: "router or client" },
+    api: { id: "api", label: "ate-api-server", sub: "workflow" },
+    pg: { id: "pg", label: "PostgreSQL", sub: "store" },
+    atelet: { id: "atelet", label: "atelet", sub: "on the node" },
+    plugin: { id: "plugin", label: "object-store", sub: "plugin sidecar" },
+  },
+  title: name => `Sequence of messages for ${name} in ate-api-server`,
+  prev: document.getElementById("prev"),
+  next: document.getElementById("next"),
+  info: document.getElementById("stepinfo"),
+  gap: 190,
+});
+setupTabs();
+</script>
+</body>
+</html>

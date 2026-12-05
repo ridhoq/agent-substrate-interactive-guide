@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How an actor reaches the network · Agent Substrate interactive guide</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=f0aef2c3">
+</head>
+<body>
+<header>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / <a href="index.html#follow-the-traffic">Follow the traffic</a></div>
+  <h1>How an actor reaches the network</h1>
+  <p>Outbound traffic from an actor never leaves the node directly. DNS goes to a relay that checks the actor's egress policy, and every TCP connection goes through atunnel to an egress gateway that authenticates the actor and applies the policy.</p>
+  <p class="readfirst">Read first: <a href="request-path.html">How a request reaches an actor</a>.</p>
+</header>
+<nav id="tabs">
+  <button data-tab="path" class="active">Outbound path</button>
+  <button data-tab="setup">Before the workload runs</button>
+  <button data-tab="policy">The egress policy</button>
+</nav>
+<main>
+
+<section id="path" class="active">
+  <p>Follow one outbound HTTPS call from an actor. Each arrow is a message. Click an arrow, or use Prev and Next.</p>
+  <div class="legend"><span><span class="alt-swatch"></span>an alternative outcome, off the main path</span></div>
+  <div class="seqwrap" id="seq" data-hint="Scroll the diagram sideways to see every lane."></div>
+  <div class="bar"><button class="btn" id="prev">◀ Prev</button><button class="btn" id="next">Next ▶</button><span class="muted" id="info"></span></div>
+  <ol class="steps" id="steps">
+    <li data-from="actor" data-to="dns" data-label="DNS query, port 53">The actor looks up a hostname. DNS to the sandbox's gateway reaches atunnel's DNS relay, which listens in the actor's gateway namespace.
+      <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-traffic.md?plain=1#L18-L23'>docs/guides/egress-traffic.md:18-23</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/dns/relay.go#L36-L38'>internal/atunnel/dns/relay.go:36-38</a></div></li>
+    <li data-from="dns" data-to="dns" data-label="check the name against the policy">The relay checks the name against the hosts and wildcards in the actor's egress policy.
+      <div class="extra">It gets the policy from atelet through <code>GetActorEgressPolicy</code> and reuses it for 5 s. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/dns/dnshandler.go#L122-L134'>internal/atunnel/dns/dnshandler.go:122-134</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egresspolicy.go#L37-L41'>internal/atunnel/egresspolicy.go:37-41</a></div></li>
+    <li data-from="dns" data-to="actor" data-label="NXDOMAIN" data-alt><span class="tag">alternative</span> If no rule allows the name, or the actor has no policy, the relay answers NXDOMAIN.
+      <div class="extra">The actor sees an ordinary resolver failure. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-traffic.md?plain=1#L25-L30'>docs/guides/egress-traffic.md:25-30</a></div></li>
+    <li data-from="dns" data-to="actor" data-label="answer from the pod's resolvers">Otherwise the relay forwards the query to the worker pod's resolvers, from the worker's namespace, and returns the answer.
+      <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/dns/relay.go#L36-L38'>internal/atunnel/dns/relay.go:36-38</a></div></li>
+    <li data-from="actor" data-to="tun" data-label="TCP connect(IP:port)">The actor connects to the address. nftables at the actor's gateway redirect the connection to atunnel's egress listener, and atunnel reads the original destination with <code>SO_ORIGINAL_DST</code>.
+      <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L342-L362'>internal/ateworker/actornet/sandbox.go:342-362</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L158'>internal/atunnel/tunnel.go:158</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/egress.go#L339'>internal/atunnel/egress/egress.go:339</a></div></li>
+    <li data-from="tun" data-to="actor" data-label="closed: no egress configured" data-alt><span class="tag">alternative</span> If the actor has no egress gateway, atunnel closes the connection at once.
+      <div class="extra">The actor sees a network failure. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/egress.go#L308-L316'>internal/atunnel/egress/egress.go:308-316</a></div></li>
+    <li data-from="tun" data-to="gw" data-label="mTLS CONNECT IP:port">atunnel opens a CONNECT tunnel to the egress gateway for this connection, presenting the actor's certificate.
+      <div class="extra">TLS 1.2 or later, over HTTP/2 or HTTP/1.1 as ALPN picks. The CONNECT target is the IP and port the actor dialed. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/client.go#L128-L136'>internal/atunnel/egress/client.go:128-136</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/client.go#L165-L185'>internal/atunnel/egress/client.go:165-185</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/network-egress.md?plain=1#L19'>docs/guides/network-egress.md:19</a></div></li>
+    <li data-from="gw" data-to="api" data-label="GetActor">The gateway verifies the certificate against the actor-identity CA, then asks ate-api-server whether the actor still exists and is <code>RUNNING</code> or <code>RESUMING</code>.
+      <div class="extra">Identity comes only from the certificate atunnel presented, never from anything the actor sends. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L15-L23'>cmd/atenet/internal/router/egress/egress.go:15-23</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L152-L172'>cmd/atenet/internal/router/egress/egress.go:152-172</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L279-L302'>cmd/atenet/internal/router/egress/egress.go:279-302</a></div></li>
+    <li data-from="gw" data-to="api" data-label="GetActorEgressPolicy">The gateway fetches the actor's egress policy.
+      <div class="extra">It caches the policy for <code>--egress-policy-cache-ttl</code>, 10 s by default. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L185-L189'>cmd/atenet/internal/router/egress/egress.go:185-189</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/policycache.go#L36'>cmd/atenet/internal/router/egress/policycache.go:36</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/cmd.go#L92'>cmd/atenet/internal/router/cmd.go:92</a></div></li>
+    <li data-from="gw" data-to="tun" data-label="403" data-alt><span class="tag">alternative</span> The gateway refuses the CONNECT if the certificate is invalid, the actor isn't placed on a worker, or it has no policy.
+      <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L160-L172'>cmd/atenet/internal/router/egress/egress.go:160-172</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L260-L262'>cmd/atenet/internal/router/egress/egress.go:260-262</a></div></li>
+    <li data-from="gw" data-to="tun" data-label="2xx: tunnel open">Otherwise the tunnel opens. The gateway hands its dataplane the policy's SNI rules for the dialed port.
+      <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L191-L200'>cmd/atenet/internal/router/egress/egress.go:191-200</a></div></li>
+    <li data-from="actor" data-to="gw" data-label="TLS ClientHello, then requests">The actor's bytes flow through atunnel into the tunnel. The gateway checks the TLS ClientHello's SNI, and then, for an <code>https</code> rule, each request inside.
+      <div class="extra">See <a href='#policy'>The egress policy</a> for the rule types. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/network-egress.md?plain=1#L47-L57'>docs/guides/network-egress.md:47-57</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/request.go#L39-L47'>cmd/atenet/internal/router/egress/request.go:39-47</a></div></li>
+    <li data-from="gw" data-to="actor" data-label="403, or closed at ClientHello" data-alt><span class="tag">alternative</span> A request no rule allows gets 403. TLS whose SNI matches no rule is closed during the handshake.
+      <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-traffic.md?plain=1#L53-L61'>docs/guides/egress-traffic.md:53-61</a></div></li>
+    <li data-from="gw" data-to="dest" data-label="connect to the allowed name">The gateway connects to the name it authorized, on the port the actor dialed. For an <code>https</code> rule it can first replace headers with credentials the actor never holds.
+      <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/request.go#L43-L47'>cmd/atenet/internal/router/egress/request.go:43-47</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-credential-injection.md?plain=1#L11-L26'>docs/guides/egress-credential-injection.md:11-26</a></div></li>
+    <li data-from="dest" data-to="actor" data-label="response, back through the tunnel">The response travels back through the gateway and atunnel to the actor.</li>
+  </ol>
+</section>
+
+<section id="setup">
+  <h2>Before the workload runs</h2>
+  <p>The worker sets up an actor's egress during Run and Restore, before the workload can send anything.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Step</th><th>What happens</th></tr>
+    <tr><td>The gateway address</td><td>ate-api-server sends the egress gateway's address on every atelet Run and Restore, from its <code>--default-egress-gateway-address</code> flag. atelet passes it to the worker as <code>egress_gateway</code>. If the flag is empty, actors get no TCP egress <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/main.go#L90'>cmd/ateapi/main.go:90</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/workflow_resume.go#L857-L862'>cmd/ateapi/internal/controlapi/workflow_resume.go:857-862</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L2384-L2389'>cmd/atelet/main.go:2384-2389</a>.</td></tr>
+    <tr><td>The actor certificate</td><td><code>PrepareEgress</code> asks atelet's <code>MintActorCertificate</code> for a short-lived certificate for this actor. It does this before the workload starts, so egress fails closed if minting fails. atunnel keeps the private key <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L230-L272'>internal/atunnel/tunnel.go:230-272</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L33'>internal/proto/ateletpb/atelet.proto:33</a>. The certificate names the actor's atespace, name and UID <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/network-egress.md?plain=1#L75'>docs/guides/network-egress.md:75</a>. See <a href='actor-identity.html'>Actor identity</a>.</td></tr>
+    <tr><td>Listeners</td><td>The worker serves the DNS relay and the egress listener in the actor's gateway namespace <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L472-L508'>internal/ateworker/actornet/sandbox.go:472-508</a>. nftables there redirect the actor's outbound IPv4 TCP to the egress listener <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L342-L362'>internal/ateworker/actornet/sandbox.go:342-362</a>.</td></tr>
+    <tr><td>Activation</td><td><code>ActivateEgress</code> runs before the guest boots, because a workload may need the network to become ready <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L274-L285'>internal/atunnel/tunnel.go:274-285</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/run.go#L451'>cmd/ateworker-microvm/run.go:451</a>. A MEMORY restore opens egress only after it has reseeded the guest's random number generator <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateworker-microvm/restore.go#L468-L478'>cmd/ateworker-microvm/restore.go:468-478</a>.</td></tr>
+    <tr><td>Renewal</td><td>atunnel renews the certificate before it expires. Once it has expired, new connections are dropped, and connections that are already open can finish <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/egress.go#L162-L190'>internal/atunnel/egress/egress.go:162-190</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/egress.go#L318-L327'>internal/atunnel/egress/egress.go:318-327</a>.</td></tr>
+    <tr><td>Deactivation</td><td>Checkpoint and Terminate call <code>tunnel.Deactivate</code>, which stops egress as well as ingress and waits for open streams to close <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L296-L308'>internal/atunnel/tunnel.go:296-308</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/egress.go#L270-L299'>internal/atunnel/egress/egress.go:270-299</a>.</td></tr>
+  </table></div>
+  <div class="callout">The DNS relay and the egress gateway each fetch the actor's policy on their own. The relay asks atelet through <code>GetActorEgressPolicy</code> and reuses the answer for 5 s <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egresspolicy.go#L37-L41'>internal/atunnel/egresspolicy.go:37-41</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egresspolicy.go#L75-L89'>internal/atunnel/egresspolicy.go:75-89</a>. The gateway asks ate-api-server and caches it for 10 s by default <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/policycache.go#L36'>cmd/atenet/internal/router/egress/policycache.go:36</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/policycache.go#L140'>cmd/atenet/internal/router/egress/policycache.go:140</a>.</div>
+</section>
+
+<section id="policy">
+  <h2>The egress policy</h2>
+  <p>Each actor can have one <code>EgressPolicy</code>, a resource in ate-api-server's Control API <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L588-L596'>api/ateapi/v1/ateapi.proto:588-596</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L67-L82'>api/ateapi/v1/ateapi.proto:67-82</a>. Its rules are allows. Traffic that no rule matches is denied <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L604-L607'>api/ateapi/v1/ateapi.proto:604-607</a>, and an actor with no policy gets no egress <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L260-L262'>cmd/atenet/internal/router/egress/egress.go:260-262</a>.</p>
+  <h3>Rule types <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L650-L671'>api/ateapi/v1/ateapi.proto:650-671</a></h3>
+  <div class="tablewrap"><table>
+    <tr><th>Rule</th><th>Allows</th><th>What the gateway does</th></tr>
+    <tr><td><code>http</code></td><td>Cleartext HTTP/1.1 and h2c to the named hosts.</td><td>Checks each request against its <code>Host</code> and the port the actor dialed, then dials the name it allowed <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/request.go#L39-L47'>cmd/atenet/internal/router/egress/request.go:39-47</a>.</td></tr>
+    <tr><td><code>https</code></td><td>HTTPS to the named hosts.</td><td>Terminates the actor's TLS, checks each request, and opens a new TLS connection to the origin. The actor must trust the gateway's CA. The rule can replace request headers with credentials the actor never holds <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-credential-injection.md?plain=1#L11-L26'>docs/guides/egress-credential-injection.md:11-26</a>.</td></tr>
+    <tr><td><code>tls_passthrough</code></td><td>TLS to the named servers.</td><td>Relays the connection to the SNI hostname without decrypting it <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-traffic.md?plain=1#L56'>docs/guides/egress-traffic.md:56</a>.</td></tr>
+  </table></div>
+  <h3>What is blocked</h3>
+  <ul>
+    <li>TLS whose SNI matches no <code>https</code> or <code>tls_passthrough</code> rule is closed during the handshake, with no HTTP response <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/network-egress.md?plain=1#L47-L57'>docs/guides/network-egress.md:47-57</a>.</li>
+    <li>Other TCP, forward-proxy CONNECT requests from the actor, and HTTP upgrades other than WebSocket are refused at the gateway <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-traffic.md?plain=1#L53-L61'>docs/guides/egress-traffic.md:53-61</a>.</li>
+    <li>UDP other than DNS, and protocols other than TCP and UDP, never reach the gateway. nftables drop or reject them, as they do link-local destinations outside the actor's /30 <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateworker/actornet/sandbox.go#L303-L338'>internal/ateworker/actornet/sandbox.go:303-338</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-traffic.md?plain=1#L85-L96'>docs/guides/egress-traffic.md:85-96</a>.</li>
+  </ul>
+  <p>Upstream guides: <a href="https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/network-egress.md">Network egress contract</a>, <a href="https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-traffic.md">Egress traffic</a>, <a href="https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-credential-injection.md">Egress credential injection</a>.</p>
+</section>
+
+</main>
+<footer>
+  <p>This is an unofficial guide. It is not Agent Substrate project documentation. See the <a href="https://github.com/agent-substrate/substrate">Substrate repository</a> and the <a href="https://ate.dev/docs/">Substrate docs</a>.</p>
+  <p>Verified against <a href="https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4"><code>dee4d2c</code></a> (2026-12-01). Code links are pinned to that commit. Licensed under Apache-2.0.</p>
+</footer>
+<script src="site.js?v=9e719762"></script>
+<script>
+const LANES = [
+  { id: "actor", label: "actor", sub: "in its sandbox" },
+  { id: "dns", label: "DNS relay", sub: "atunnel" },
+  { id: "tun", label: "atunnel egress", sub: "in the worker" },
+  { id: "gw", label: "egress gateway", sub: "atenet-egress" },
+  { id: "api", label: "ate-api-server", sub: "control plane" },
+  { id: "dest", label: "destination", sub: "outside the cluster" },
+];
+setupSequenceList({
+  list: document.getElementById("steps"),
+  diagram: document.getElementById("seq"),
+  lanes: LANES,
+  title: "Sequence of messages for an outbound call from an actor",
+  prev: document.getElementById("prev"),
+  next: document.getElementById("next"),
+  info: document.getElementById("info"),
+});
+setupTabs();
+</script>
+</body>
+</html>
