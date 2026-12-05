@@ -1,12 +1,12 @@
-// Rewrites the ?v= content hash on every link to style.css and site.js in
-// docs/*.html. Run it after changing either file: npm run bump.
+// Rewrites the ?v= content hash on every link to style.css, site.js and
+// search.js in docs/*.html. Run it after changing any of them: npm run bump.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DOCS = join(dirname(fileURLToPath(import.meta.url)), "..", "docs");
-const ASSETS = ["style.css", "site.js"];
+const ASSETS = ["style.css", "site.js", "search.js"];
 
 const hashes = Object.fromEntries(ASSETS.map(asset =>
   [asset, createHash("sha256").update(readFileSync(join(DOCS, asset))).digest("hex").slice(0, 8)]));

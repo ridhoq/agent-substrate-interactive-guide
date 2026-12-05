@@ -240,9 +240,10 @@ async function checkPage(page) {
     check(!/^(https?:)?\/\//.test(m[1]), `${page}: external resource ${m[1]}`);
   }
   check(html.includes('name="viewport"'), `${page}: no viewport meta`);
-  // style.css and site.js carry a content hash, so a browser holding an old
-  // copy (Pages sends max-age=600) fetches the new one with the new HTML.
-  for (const asset of ["style.css", "site.js"]) {
+  // style.css, site.js and search.js carry a content hash, so a browser holding
+  // an old copy (Pages sends max-age=600) fetches the new one with the new HTML.
+  check(html.includes('<script src="search.js?v='), `${page}: does not load search.js`);
+  for (const asset of ["style.css", "site.js", "search.js"]) {
     const want = createHash("sha256").update(readFileSync(join(DOCS, asset))).digest("hex").slice(0, 8);
     for (const m of html.matchAll(new RegExp(`(?:href|src)="${asset.replace(".", "\\.")}(\\?v=[0-9a-f]+)?"`, "g"))) {
       check(m[1] === `?v=${want}`, `${page}: ${asset} must be linked as ${asset}?v=${want}; run npm run bump`);
@@ -357,6 +358,45 @@ for (const [page, ids] of Object.entries(tabIds)) {
     check(errors.length === 0, `${page}#${id}: script errors: ${errors.join("; ")}`);
     dom.window.close();
   }
+}
+
+// Search: search.js finds the pages through llms.txt, served here from a
+// subpath as on a pull request preview, and indexes them. Known queries rank
+// the expected page and tab first, and every result links to a page and tab,
+// with a text fragment found in that page's text.
+{
+  const dom = new JSDOM("<!DOCTYPE html><header></header>", { url: "https://example.test/pr-preview/pr-1/egress.html", runScripts: "outside-only" });
+  const fetched = [];
+  dom.window.fetch = async url => {
+    const u = new URL(url);
+    fetched.push(u.pathname);
+    const path = join(DOCS, u.pathname.replace("/pr-preview/pr-1/", ""));
+    return { ok: existsSync(path), status: 404, text: async () => readFileSync(path, "utf8") };
+  };
+  dom.window.eval(readFileSync(join(DOCS, "search.js"), "utf8"));
+  const { load, search } = dom.window.SiteSearch;
+  const entries = await load();
+  const pages = readdirSync(DOCS).filter(f => f.endsWith(".html"));
+  check(pages.every(p => fetched.includes("/pr-preview/pr-1/" + p)), `search: fetched ${fetched}`);
+  check(dom.window.document.querySelector("header form[role=search] input[type=search]"), "search: no search box");
+  const top = q => search(entries, q)[0]?.h.split(":~:")[0];
+  for (const [q, want] of [
+    ["BindActorToWorker", ["control-plane.html#flow"]],
+    ["PodCertificateRequest", ["pod-certificates.html#requests", "pod-certificates.html"]],
+    ["NXDOMAIN", ["egress.html#path"]],
+    ["virtiofsd", ["worker-components.html#map", "runtime-processes.html"]],
+    ["egress pol", ["egress.html#policy"]],
+  ]) check(want.includes(top(q)), `search: "${q}" ranks ${top(q)} first`);
+  check(search(entries, "qzxvbnm").length === 0, "search: nonsense query has results");
+  check(search(entries, "virtiofsd zzzz").length === 0, "search: words are not all required");
+  const text = Object.fromEntries(pages.map(p => [p, new JSDOM(readFileSync(join(DOCS, p), "utf8")).window.document.body.textContent.replace(/\s+/g, " ").toLowerCase()]));
+  for (const e of entries) {
+    const [, file, tab, frag] = e.h.match(/^([^#]+)(?:#([^:]*))?(?::~:text=(.*))?$/) || [];
+    check(pages.includes(file), `search: ${e.h} names no page`);
+    if (tab) check(tabIds[file]?.has(tab) || readFileSync(join(DOCS, file), "utf8").includes(`id="${tab}"`), `search: ${e.h} names no tab`);
+    if (frag) check(text[file]?.includes(decodeURIComponent(frag).toLowerCase()), `search: ${e.h} text fragment is not in the page`);
+  }
+  dom.window.close();
 }
 
 if (failures) {
