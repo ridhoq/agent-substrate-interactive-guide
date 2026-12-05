@@ -144,11 +144,16 @@ function setupSequenceLayout({ diagram, prev, list }) {
     // again when it is shown.
     fit: () => diagram.clientWidth || undefined,
     show(li, k) {
+      // A redraw of the same step, as on a resize, keeps the panel, so a
+      // focused link in it keeps focus.
+      if (li === shown) return;
       const num = el("num", "span");
       num.textContent = k + 1 + ".";
       now.replaceChildren(num, ...[...li.childNodes].map(n => n.cloneNode(true)));
+      // The step's links are also in the list, so Tab skips these copies.
+      now.querySelectorAll("a").forEach(a => { a.tabIndex = -1; });
       // Only a new step in the same list scrolls; a new sequence starts in place.
-      if (shown && li !== shown && li.parentNode === shown.parentNode) reveal(li);
+      if (shown && li.parentNode === shown.parentNode) reveal(li);
       shown = li;
     },
     // Draws again when the diagram column changes width, as when the window
