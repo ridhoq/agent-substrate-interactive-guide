@@ -24,11 +24,13 @@ Agents often read a page as text, without running its scripts. Keep all page tex
 
 [`docs/llms.txt`](docs/llms.txt) lists the pages for agents, following the [llms.txt](https://llmstxt.org) convention. Update it when you add or rename a page.
 
+On a sequence page, `setupSequenceList` and `setupSequenceSet` in `docs/site.js` lay out the diagram and its step list. From 1200px wide, the list sits beside the diagram, and the diagram stays in view while the list scrolls. Below that they stack, and a panel under the diagram shows a copy of the current step. The breakpoint is in `docs/style.css`. The diagram closes up its lanes to fit its column, but keeps every label inside the diagram.
+
 Pages have no numbers. To add a page, put its card under one group on `index.html`, name that group in the page's breadcrumb, and list the page under the same group in `docs/llms.txt`.
 
 ## Test
 
-`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve, code links are pinned, and line links highlight their lines. It also reads each page without running scripts and checks that its content is in the HTML, and that `docs/llms.txt` links every page. It checks that no title, breadcrumb or index card carries a page number, that each page is in exactly one group on the index page and its breadcrumb names that group, and that every "Read first" link resolves.
+`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve, code links are pinned, and line links highlight their lines. It checks that the panel under a sequence diagram shows the current step. It also reads each page without running scripts and checks that its content is in the HTML, and that `docs/llms.txt` links every page. It checks that no title, breadcrumb or index card carries a page number, that each page is in exactly one group on the index page and its breadcrumb names that group, and that every "Read first" link resolves.
 
 Pages link `style.css` and `site.js` with a `?v=` content hash, so browsers that cached an old copy fetch the new one. After you change either file, run `npm run bump` to update the hash on every page. `npm test` fails if a hash is stale, and the Test workflow runs it on every pull request.
 

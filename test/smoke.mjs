@@ -38,6 +38,16 @@ function click(el) {
   el.dispatchEvent(new el.ownerDocument.defaultView.MouseEvent("click", { bubbles: true }));
 }
 
+// The panel under a sequence diagram shows a copy of the current step, after
+// the step's number.
+function checkStepNow(label, root, k) {
+  const now = root.querySelector(".stepnow");
+  if (!now) return;
+  const li = [...root.querySelectorAll(".steps li.cur")].find(li => !li.closest("[hidden]"));
+  check(li && now.querySelector(".num")?.textContent === `${k + 1}.` && now.textContent === `${k + 1}.` + li.textContent,
+    `${label}: current-step panel does not show step ${k + 1}`);
+}
+
 // External links must be on the allow list and citations pinned. Internal
 // links must resolve to a file; fragments are checked at the end.
 const internalFrags = [];
@@ -277,6 +287,14 @@ async function checkPage(page) {
     const root = prev.closest("main > section");
     const info = root.querySelector("#info, #stepinfo, #winfo");
     const seqButtons = () => [...root.querySelectorAll("#seqbar button, #walkBar button")];
+    // A sequence page's script puts the diagram and the list in two columns,
+    // below the buttons that pick a sequence.
+    if (/setupSequence(List|Set)\(/.test(html)) {
+      const cols = root.querySelector(".seqcols");
+      check(cols?.querySelector(".seqfig svg.seq") && cols.querySelector(".seqfig .stepnow") && cols.querySelector(".seqside .steps") && cols.contains(prev),
+        `${page}: diagram and steps not laid out in columns`);
+      check(!cols?.querySelector("#seqbar"), `${page}: sequence buttons inside the columns`);
+    }
     const names = seqButtons().length ? seqButtons().map(b => b.textContent) : [""];
     for (const name of names) {
       const label = name || page;
@@ -285,6 +303,7 @@ async function checkPage(page) {
         check(seqButtons().find(b => b.textContent === name).classList.contains("active"), `${label}: sequence button not active`);
       }
       check(prev.disabled, `${label}: prev enabled at start`);
+      checkStepNow(label, root, 0);
       const m = info.textContent.match(/of (\d+)/);
       check(m, `${label}: no step counter`);
       if (!m) continue;
@@ -294,10 +313,12 @@ async function checkPage(page) {
         check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: after next: ${info.textContent}`);
         if (root.querySelector(".steps")) check(root.querySelectorAll(".steps li.cur").length === 1, `${label}: not exactly one current step`);
         if (root.querySelector("svg.seq")) check(root.querySelectorAll("svg.seq .msg.cur").length === 1, `${label}: not exactly one current arrow`);
+        checkStepNow(label, root, k);
       }
       check(next.disabled, `${label}: next enabled at end`);
       for (let k = 1; k < total; k++) click(prev);
       check(info.textContent.includes(`step 1 of ${total}`), `${label}: did not return to step 1`);
+      checkStepNow(label, root, 0);
       // Steps are the items of the visible list, or only the diagram's arrows
       // when a page has no list. Lists of other sequences are hidden.
       const items = () => root.querySelector(".steps")
@@ -307,6 +328,7 @@ async function checkPage(page) {
       for (let k = 0; k < total; k++) {
         click(items()[k]);
         check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: click on step ${k + 1}`);
+        checkStepNow(label, root, k);
         lit += root.querySelectorAll("#minimap .comp.lit").length;
         checkLinks(page, doc);
       }
@@ -318,6 +340,7 @@ async function checkPage(page) {
         for (let k = 0; k < total; k++) {
           click(arrows()[k]);
           check(info.textContent.includes(`step ${k + 1} of ${total}`), `${label}: click on arrow ${k + 1}`);
+          checkStepNow(label, root, k);
         }
       }
     }
