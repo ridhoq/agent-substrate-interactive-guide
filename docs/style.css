@@ -137,8 +137,8 @@ svg.seq .head { fill: #7d8fa3; } svg.seq .head-alt { fill: var(--open); } svg.se
    breakpoint the diagram and list stack, and a dock with Prev/Next and a copy
    of the current step sticks to the bottom of the screen while the diagram
    is in view. From 1200px the list sits beside the diagram, which is sticky
-   under the tab bar and as tall as the screen allows. A diagram taller than
-   that scrolls on its own, and the dock stays under it. */
+   under the tab bar and shrinks to fit the screen's height (--seq-room), so
+   only the page scrolls. A diagram too tall for that gets .tall and stacks. */
 .seqdock { position: sticky; bottom: 0; z-index: 4; background: var(--bg); border-top: 1px solid var(--line); padding: 8px 0; margin-bottom: 12px; }
 .seqdock .bar { margin-bottom: 8px; }
 .stepnow { border: 1px solid var(--hl); background: #2a2718; border-radius: 6px; padding: 8px 10px; max-height: 30vh; overflow-y: auto; }
@@ -148,14 +148,14 @@ svg.seq .head { fill: #7d8fa3; } svg.seq .head-alt { fill: var(--open); } svg.se
   .stepnow { font-size: 13px; padding: 6px 8px; }
 }
 @media (min-width: 1200px) {
-  .seqcols { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 440px); gap: 20px; align-items: start; margin-bottom: 12px; }
-  .seqfig { position: sticky; top: var(--nav-h, 52px); max-height: calc(100vh - var(--nav-h, 52px)); display: flex; flex-direction: column; padding-top: 4px; }
-  .seqfig .seqwrap { max-width: none; margin-bottom: 4px; flex: 0 1 auto; min-height: 0; overflow: auto; }
-  .seqfig svg.seq { max-height: max(calc(100vh - var(--nav-h, 52px) - 100px), calc(var(--seq-h) * .88px)); }
-  .seqdock { flex: none; padding: 6px 0; margin: 0; }
-  .seqdock .bar { margin-bottom: 0; }
-  .stepnow { display: none; }
-  .seqside { padding-top: 4px; }
+  .seqcols:not(.tall) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 440px); gap: 20px; align-items: start; margin-bottom: 12px; }
+  .seqcols:not(.tall) .seqfig { position: sticky; top: var(--nav-h, 52px); padding-top: 4px; }
+  .seqcols:not(.tall) .seqwrap { max-width: none; margin-bottom: 4px; overflow-y: hidden; }
+  .seqcols:not(.tall) svg.seq { max-height: var(--seq-room); }
+  .seqcols:not(.tall) .seqdock { padding: 6px 0; margin: 0; }
+  .seqcols:not(.tall) .seqdock .bar { margin-bottom: 0; }
+  .seqcols:not(.tall) .stepnow { display: none; }
+  .seqcols:not(.tall) .seqside { padding-top: 4px; }
 }
 
 /* static diagrams (inline SVG with class "fig") */

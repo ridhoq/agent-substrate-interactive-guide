@@ -445,6 +445,28 @@ function stubLayout(win, size) {
   dom.window.close();
 }
 
+// Side by side, the diagram shrinks to the screen's height. A screen too short
+// to show it at SEQ_MIN_SCALE stacks the layout instead. request-path has 11
+// steps, a 538px diagram, so at 0.8 it needs 431px. jsdom has no layout, so the legend and bar take
+// only their 44px of margins.
+{
+  let height = 800;
+  const { dom, doc, errors } = await load("request-path.html", "", win => {
+    Object.defineProperty(win, "innerHeight", { get: () => height });
+  });
+  const cols = doc.querySelector(".seqcols");
+  const state = () => `${cols.classList.contains("tall") ? "stacked" : "side by side"} with --seq-room ${cols.style.getPropertyValue("--seq-room")}`;
+  check(!cols.classList.contains("tall") && cols.style.getPropertyValue("--seq-room") === "756px", `height: an 800px screen is ${state()}, want side by side with 756px`);
+  height = 470;
+  dom.window.dispatchEvent(new dom.window.Event("resize"));
+  check(cols.classList.contains("tall"), `height: a 470px screen is ${state()}, want stacked`);
+  height = 480;
+  dom.window.dispatchEvent(new dom.window.Event("resize"));
+  check(!cols.classList.contains("tall"), `height: a 480px screen is ${state()}, want side by side`);
+  check(errors.length === 0, `height: script errors: ${errors.join("; ")}`);
+  dom.window.close();
+}
+
 if (failures) {
   console.error(`${failures} check(s) failed`);
   process.exit(1);
