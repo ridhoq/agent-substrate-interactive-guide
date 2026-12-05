@@ -157,8 +157,11 @@
     header.prepend(form);
     const input = form.querySelector("input"), panel = form.querySelector(".search-panel");
     const msg = panel.firstChild, list = panel.lastChild, hits = list.children;
-    let sel = -1, timer, ready = false;
+    // shown is the query the listed results are for. back is the scroll
+    // position before / moved to the box.
+    let sel = -1, timer, ready = false, shown = null, back = null;
     const open = on => { panel.hidden = !on; input.setAttribute("aria-expanded", on); };
+    const inside = () => form.contains(document.activeElement);
     function select(k) {
       sel = k;
       [...hits].forEach((a, j) => a.setAttribute("aria-selected", j === k));
@@ -166,9 +169,18 @@
       input.setAttribute("aria-activedescendant", hits[k].id);
       hits[k].scrollIntoView({ block: "nearest" });
     }
+    function reset() {
+      clearTimeout(timer);
+      shown = null;
+      msg.textContent = "";
+      list.replaceChildren();
+      select(-1);
+      open(false);
+    }
     async function run() {
       const q = input.value;
-      if (!q.trim()) return open(false);
+      if (!q.trim()) return reset();
+      if (!inside()) return;
       open(true);
       if (!ready) msg.textContent = "Loading the pages.";
       let entries;
@@ -176,7 +188,10 @@
         entries = await getIndex();
         ready = true;
       } catch (e) {
+        if (input.value !== q) return;
+        shown = null;
         list.replaceChildren();
+        select(-1);
         msg.textContent = location.protocol === "file:"
           ? "Search needs the site served over HTTP, such as the GitHub Pages site or python3 -m http.server --directory docs."
           : "Couldn't load the pages. Try again.";
@@ -202,12 +217,20 @@
         a.append(path, snip);
         return a;
       }));
+      shown = q;
       select(found.length ? 0 : -1);
     }
-    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 80); });
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      shown = null;
+      if (input.value.trim()) timer = setTimeout(run, 80);
+      else reset();
+    });
     input.addEventListener("focus", () => {
       getIndex().catch(() => {});
-      if (input.value.trim()) open(true);
+      if (!input.value.trim()) return;
+      if (shown === input.value) open(true);
+      else run();
     });
     input.addEventListener("keydown", e => {
       e.stopPropagation(); // keep page shortcuts, such as arrow keys for steps, out of the box
@@ -217,23 +240,41 @@
         select(e.key === "ArrowDown" ? (sel + 1) % n : (sel <= 0 ? n : sel) - 1);
       } else if (e.key === "Escape") {
         e.preventDefault();
-        if (!input.value) return input.blur();
-        input.value = "";
-        list.replaceChildren();
-        open(false);
+        if (input.value) {
+          input.value = "";
+          return reset();
+        }
+        const y = back;
+        input.blur();
+        if (y !== null) scrollTo(0, y);
       }
     });
+    // Enter opens the selected result only when the open panel lists results
+    // for the text in the box. Otherwise it searches now.
     form.addEventListener("submit", e => {
       e.preventDefault();
-      hits[Math.max(sel, 0)]?.click();
+      if (!panel.hidden && shown === input.value && hits.length) hits[Math.max(sel, 0)].click();
+      else if (input.value.trim()) {
+        clearTimeout(timer);
+        run();
+      }
     });
     // Keep focus in the box while clicking a result, so it isn't closed first.
     panel.addEventListener("mousedown", e => e.preventDefault());
-    list.addEventListener("click", () => open(false));
-    form.addEventListener("focusout", e => { if (!form.contains(e.relatedTarget)) open(false); });
+    list.addEventListener("click", () => {
+      back = null;
+      open(false);
+    });
+    form.addEventListener("focusout", e => {
+      if (form.contains(e.relatedTarget)) return;
+      clearTimeout(timer);
+      back = null;
+      open(false);
+    });
     document.addEventListener("keydown", e => {
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
       e.preventDefault();
+      back = scrollY;
       input.focus();
       input.select();
     });

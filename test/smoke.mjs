@@ -22,13 +22,13 @@ function check(ok, msg) {
   if (!ok) { failures++; console.error("FAIL " + msg); }
 }
 
-async function load(page, hash = "") {
+async function load(page, hash = "", beforeParse) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message));
   vc.on("error", e => errors.push(String(e)));
   const url = pathToFileURL(join(DOCS, page)).href + hash;
-  const dom = await JSDOM.fromFile(join(DOCS, page), { url, runScripts: "dangerously", resources: "usable", virtualConsole: vc, pretendToBeVisual: true });
+  const dom = await JSDOM.fromFile(join(DOCS, page), { url, runScripts: "dangerously", resources: "usable", virtualConsole: vc, pretendToBeVisual: true, beforeParse });
   await new Promise(r => dom.window.addEventListener("load", r));
   dom.window.addEventListener("error", e => errors.push(e.message));
   return { dom, doc: dom.window.document, errors };
@@ -430,6 +430,73 @@ function searchBox(window) {
     type: q => { input.value = q; input.dispatchEvent(new window.Event("input", { bubbles: true })); },
     key: (key, el = input) => el.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
   };
+}
+
+// Typing lists results, arrow keys move the selection, and keys typed in the
+// box don't step the page's sequence. Enter opens a result only when the open
+// panel lists results for the text in the box. Escape clears, then leaves the
+// box and returns to where / was pressed.
+{
+  const scrolls = [];
+  const { dom, doc, errors } = await load("worker-components.html", "#seq", w => {
+    serveDocs(w);
+    w.scrollTo = (x, y) => scrolls.push(y);
+  });
+  const s = searchBox(dom.window), info = doc.getElementById("stepinfo");
+  s.input.focus();
+  s.type("NXDOMAIN");
+  check(await until(() => s.hits().length), "search ui: typing lists no results");
+  check(s.hits()[0]?.getAttribute("href").startsWith("egress.html#path") && !s.panel.hidden && s.active() === "search-hit-0",
+    `search ui: "NXDOMAIN" shows ${s.hits()[0]?.getAttribute("href")}, selected ${s.active()}`);
+  s.type("lease");
+  check(await until(() => s.hits().length > 2), "search ui: \"lease\" lists fewer than 3 results");
+  s.key("ArrowDown");
+  check(s.active() === "search-hit-1", `search ui: ArrowDown selects ${s.active()}`);
+  s.key("ArrowUp");
+  s.key("ArrowUp");
+  check(s.active() === `search-hit-${s.hits().length - 1}`, `search ui: ArrowUp from the first selects ${s.active()}`);
+  const step = info.textContent;
+  s.key("ArrowRight");
+  check(info.textContent === step, `search ui: ArrowRight in the box moved the sequence to ${info.textContent}`);
+  s.key("ArrowRight", doc.body);
+  check(info.textContent !== step, "search ui: ArrowRight on the page doesn't step the sequence");
+
+  s.type("BindActorToWorker");
+  s.form.requestSubmit();
+  check(s.opened.length === 0, `search ui: Enter right after typing opened ${s.opened}`);
+  check(await until(() => s.hits()[0]?.getAttribute("href").startsWith("control-plane.html")), "search ui: Enter doesn't search now");
+  s.form.requestSubmit();
+  check(s.opened.length === 1 && s.opened[0].startsWith("control-plane.html#flow"), `search ui: Enter opened ${s.opened}`);
+  // Opening a result closes the panel. Enter shows it again.
+  s.form.requestSubmit();
+  check(s.opened.length === 1 && !s.panel.hidden, `search ui: Enter with the panel closed opened ${s.opened.slice(1)}`);
+
+  s.type("NXDOMAIN");
+  await until(() => s.hits()[0]?.getAttribute("href").startsWith("egress.html"));
+  s.type("");
+  s.form.requestSubmit();
+  check(s.opened.length === 1 && s.panel.hidden, `search ui: Enter in an empty box opened ${s.opened.slice(1)}`);
+
+  s.type("lease");
+  doc.getElementById("next").focus();
+  await wait(200);
+  check(s.panel.hidden, "search ui: the panel opened after focus left the box");
+
+  s.input.focus();
+  check(await until(() => s.hits().length && !s.panel.hidden), "search ui: focus doesn't show results");
+  s.key("Escape");
+  check(s.input.value === "" && s.panel.hidden && doc.activeElement === s.input, "search ui: first Escape doesn't clear the box");
+  s.key("Escape");
+  check(doc.activeElement !== s.input, "search ui: second Escape doesn't leave the box");
+
+  dom.window.scrollY = 700;
+  s.key("/", doc.body);
+  check(doc.activeElement === s.input, "search ui: / doesn't focus the box");
+  dom.window.scrollY = 0;
+  s.key("Escape");
+  check(scrolls.at(-1) === 700, `search ui: Escape after / scrolls to ${scrolls.at(-1)}`);
+  check(errors.length === 0, `search ui: script errors: ${errors.join("; ")}`);
+  dom.window.close();
 }
 
 // A failed load shows a short message, and the next query fetches again.
