@@ -22,13 +22,13 @@ function check(ok, msg) {
   if (!ok) { failures++; console.error("FAIL " + msg); }
 }
 
-async function load(page, hash = "") {
+async function load(page, hash = "", beforeParse) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message));
   vc.on("error", e => errors.push(String(e)));
   const url = pathToFileURL(join(DOCS, page)).href + hash;
-  const dom = await JSDOM.fromFile(join(DOCS, page), { url, runScripts: "dangerously", resources: "usable", virtualConsole: vc, pretendToBeVisual: true });
+  const dom = await JSDOM.fromFile(join(DOCS, page), { url, runScripts: "dangerously", resources: "usable", virtualConsole: vc, pretendToBeVisual: true, beforeParse });
   await new Promise(r => dom.window.addEventListener("load", r));
   dom.window.addEventListener("error", e => errors.push(e.message));
   return { dom, doc: dom.window.document, errors };
@@ -380,6 +380,69 @@ for (const [page, ids] of Object.entries(tabIds)) {
     check(errors.length === 0, `${page}#${id}: script errors: ${errors.join("; ")}`);
     dom.window.close();
   }
+}
+
+// Fitting a diagram to its column needs layout, which jsdom lacks. These
+// checks stub it: the diagram column is size.width wide, text is 7px wide per
+// character, and size.observers collects ResizeObserver callbacks.
+function stubLayout(win, size) {
+  win.SVGElement.prototype.getBBox = function () {
+    const w = this.textContent.length * 7, x = +this.getAttribute("x");
+    return { x: this.matches(".self") ? x : x - w / 2, y: 0, width: w, height: 14 };
+  };
+  Object.defineProperty(win.SVGSVGElement.prototype, "viewBox", {
+    get() {
+      const [, , width, height] = this.getAttribute("viewBox").split(" ").map(Number);
+      return { baseVal: { width, height } };
+    },
+  });
+  for (const [prop, cls] of [["clientWidth", "seqwrap"], ["offsetWidth", "seqfig"]]) {
+    const base = Object.getOwnPropertyDescriptor(win.HTMLElement.prototype, prop) || Object.getOwnPropertyDescriptor(win.Element.prototype, prop);
+    Object.defineProperty(win.HTMLElement.prototype, prop, {
+      get() { return this.classList.contains(cls) ? size.width : base.get.call(this); },
+    });
+  }
+  win.ResizeObserver = class { constructor(cb) { size.observers.push(cb); } observe() {} };
+}
+
+// A diagram closes up its lanes to fit, but not below MIN_GAP (120), and not
+// so far that a label runs out of the diagram.
+{
+  const size = { width: 0, observers: [] };
+  const { dom, doc, errors } = await load("request-path.html", "", win => stubLayout(win, size));
+  const el = Object.assign(doc.body.appendChild(doc.createElement("div")), { id: "fit" });
+  const lanes = ["a", "b", "c", "d", "e"].map(id => ({ id, label: id }));
+  const gap = (fit, label = "x") => {
+    dom.window.drawSequence(el, { lanes, msgs: [{ from: "a", to: "b", label }], cur: 0, pick() {}, fit });
+    const [x0, x1] = [...el.querySelectorAll("line.life")].map(l => +l.getAttribute("x1"));
+    return x1 - x0;
+  };
+  check(gap(700) === 135, `fit: a 700px diagram has lane gap ${gap(700)}, want 135`);
+  check(gap(400) === 120, `fit: a 400px diagram has lane gap ${gap(400)}, want MIN_GAP`);
+  // The label of 1 -> 2 is centred at 80 + gap / 2, so a 294px label needs a gap of 134.
+  check(gap(400, "x".repeat(40)) === 140, `fit: a long label leaves lane gap ${gap(400, "x".repeat(40))}, want 140`);
+  check(errors.length === 0, `fit: script errors: ${errors.join("; ")}`);
+  dom.window.close();
+}
+
+// A resize redraws the diagram. The panel keeps the same step, so a focused
+// link in it keeps focus. Its links are copies, and Tab skips them.
+{
+  const size = { width: 700, observers: [] };
+  const { dom, doc, errors } = await load("request-path.html", "", win => stubLayout(win, size));
+  const k = [...doc.querySelectorAll("#steps > li")].findIndex(li => li.querySelector("a.cite"));
+  click(doc.querySelectorAll("#steps > li")[k]);
+  const link = doc.querySelector(".stepnow a.cite");
+  check([...doc.querySelectorAll(".stepnow a")].every(a => a.tabIndex === -1), "resize: a link in the current-step panel is in the tab order");
+  link.focus();
+  const svg = doc.querySelector("#seq svg");
+  size.width = 600;
+  size.observers.forEach(cb => cb([]));
+  check(size.observers.length === 1 && doc.querySelector("#seq svg") !== svg, "resize: the diagram is not drawn again");
+  check(doc.activeElement === link && link.isConnected, `resize: focus moved from the panel link to ${doc.activeElement.tagName}`);
+  checkStepNow("resize", doc, k);
+  check(errors.length === 0, `resize: script errors: ${errors.join("; ")}`);
+  dom.window.close();
 }
 
 if (failures) {
