@@ -109,31 +109,50 @@ function setupSequenceLayout({ diagram, prev, list }) {
   }, true);
 
   // Brings the current step into view after it changes: the arrow inside the
-  // diagram column, and the list item on a wide screen. On a narrow screen
-  // the page scrolls to the arrow only when the diagram is on screen and the
-  // change came from the diagram or the Prev and Next buttons.
+  // diagram, and the list item on a wide screen. On a narrow screen the page
+  // scrolls to the arrow only when the diagram is on screen and the change
+  // came from the diagram or the Prev and Next buttons.
   function reveal(li) {
     const arrow = diagram.querySelector(".msg.cur");
     if (!arrow) return;
-    const a = arrow.getBoundingClientRect(), d = diagram.getBoundingClientRect();
-    if (a.left < d.left || a.right > d.right) {
-      diagram.scrollBy({ left: a.left < d.left ? a.left - d.left - 16 : Math.min(a.right - d.right + 16, a.left - d.left - 16), behavior: smooth() });
+    const a = arrow.getBoundingClientRect(), t = arrow.querySelector("text").getBoundingClientRect();
+    const d = diagram.getBoundingClientRect();
+    const top = nav ? nav.getBoundingClientRect().bottom : 0, bottom = dock.getBoundingClientRect().top;
+    // Sideways, show the whole arrow if it fits, else all of its label, else
+    // the middle of its label.
+    const left = d.left + diagram.clientLeft, right = left + diagram.clientWidth;
+    let dx = 0;
+    if (a.left < left || a.right > right) {
+      const l = left + 16, r = right - 16;
+      if (a.width <= r - l) dx = a.left < l ? a.left - l : a.right - r;
+      else if (t.width <= r - l) dx = Math.min(Math.max(a.left - l, t.right - r), t.left - l);
+      else dx = (t.left + t.right - l - r) / 2;
     }
-    const top = nav ? nav.getBoundingClientRect().bottom : 0;
     if (wide()) {
-      li.scrollIntoView?.({ block: "nearest", behavior: smooth() });
-      const f = fig.getBoundingClientRect();
-      if (a.top < f.top) fig.scrollBy({ top: a.top - f.top - 8, behavior: smooth() });
-      else if (a.bottom > f.bottom) fig.scrollBy({ top: a.bottom - f.bottom + 8, behavior: smooth() });
+      // The diagram scrolls inside its column. After the page scrolls by s,
+      // the part in view is below the tab bar and above the Prev/Next dock,
+      // which sticks to the bottom of the screen.
+      const f = fig.getBoundingClientRect(), k = dock.getBoundingClientRect(), l = li.getBoundingClientRect();
+      const inner = d.top + diagram.clientTop;
+      const span = s => [Math.max(inner - s, top) + 8, Math.min(inner + diagram.clientHeight - s, Math.min(f.bottom - s, innerHeight) - k.height) - 8];
+      let s = 0, [vt, vb] = span(0);
+      // Until the column reaches the tab bar, the dock can cover most of the
+      // diagram. Then the page scrolls the column up to the tab bar.
+      if ((a.top < vt || a.bottom > vb) && f.top > top) [vt, vb] = span(s = f.top - top);
+      const dy = a.top - s < vt ? a.top - s - vt : Math.max(Math.min(a.bottom - s - vb, a.top - s - vt), 0);
+      if (dx || dy) diagram.scrollBy({ left: dx, top: dy, behavior: smooth() });
+      // The page scrolls once, both for the column and for the list item.
+      if (s) window.scrollBy({ top: Math.max(s, Math.min(l.bottom + 8 - innerHeight, l.top - top - 8)), behavior: smooth() });
+      else li.scrollIntoView?.({ block: "nearest", behavior: smooth() });
       return;
     }
+    if (dx) diagram.scrollBy({ left: dx, behavior: smooth() });
     if (fromList) {
       const moved = li.getBoundingClientRect().top - fromList.top;
       if (moved) window.scrollBy(0, moved);
       li.scrollIntoView?.({ block: "nearest", behavior: smooth() });
       return;
     }
-    const bottom = dock.getBoundingClientRect().top;
     if (d.bottom <= top || d.top >= bottom || bottom - top < a.height * 3) return;
     if (a.top < top) window.scrollBy({ top: a.top - top - 8, behavior: smooth() });
     else if (a.bottom > bottom) window.scrollBy({ top: a.bottom - bottom + 8, behavior: smooth() });
