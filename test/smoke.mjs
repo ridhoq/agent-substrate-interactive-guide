@@ -22,13 +22,13 @@ function check(ok, msg) {
   if (!ok) { failures++; console.error("FAIL " + msg); }
 }
 
-async function load(page, hash = "") {
+async function load(page, hash = "", beforeParse) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message));
   vc.on("error", e => errors.push(String(e)));
   const url = pathToFileURL(join(DOCS, page)).href + hash;
-  const dom = await JSDOM.fromFile(join(DOCS, page), { url, runScripts: "dangerously", resources: "usable", virtualConsole: vc, pretendToBeVisual: true });
+  const dom = await JSDOM.fromFile(join(DOCS, page), { url, runScripts: "dangerously", resources: "usable", virtualConsole: vc, pretendToBeVisual: true, beforeParse });
   await new Promise(r => dom.window.addEventListener("load", r));
   dom.window.addEventListener("error", e => errors.push(e.message));
   return { dom, doc: dom.window.document, errors };
@@ -240,9 +240,10 @@ async function checkPage(page) {
     check(!/^(https?:)?\/\//.test(m[1]), `${page}: external resource ${m[1]}`);
   }
   check(html.includes('name="viewport"'), `${page}: no viewport meta`);
-  // style.css and site.js carry a content hash, so a browser holding an old
-  // copy (Pages sends max-age=600) fetches the new one with the new HTML.
-  for (const asset of ["style.css", "site.js"]) {
+  // style.css, site.js and search.js carry a content hash, so a browser holding
+  // an old copy (Pages sends max-age=600) fetches the new one with the new HTML.
+  check(html.includes('<script src="search.js?v='), `${page}: does not load search.js`);
+  for (const asset of ["style.css", "site.js", "search.js"]) {
     const want = createHash("sha256").update(readFileSync(join(DOCS, asset))).digest("hex").slice(0, 8);
     for (const m of html.matchAll(new RegExp(`(?:href|src)="${asset.replace(".", "\\.")}(\\?v=[0-9a-f]+)?"`, "g"))) {
       check(m[1] === `?v=${want}`, `${page}: ${asset} must be linked as ${asset}?v=${want}; run npm run bump`);
@@ -357,6 +358,196 @@ for (const [page, ids] of Object.entries(tabIds)) {
     check(errors.length === 0, `${page}#${id}: script errors: ${errors.join("; ")}`);
     dom.window.close();
   }
+}
+
+// Search: search.js finds the pages through llms.txt, served here from a
+// subpath as on a pull request preview, and indexes them. Known queries rank
+// the expected page and tab first, and every result links to a page and tab.
+// A text fragment must lie inside one block of that page's text, since a
+// browser can't match one across blocks.
+const BLOCK = "address, article, aside, blockquote, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, li, main, nav, ol, p, pre, section, summary, table, tr, td, th, ul, svg, .cite, .extra, .why, .where";
+function blockTexts(doc) {
+  const out = [];
+  let cur = "";
+  const walk = node => {
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) cur += n.data;
+      else if (n.nodeType !== 1 || n.matches("script, style, template")) continue;
+      else if (!n.matches(BLOCK)) walk(n);
+      else {
+        out.push(cur);
+        cur = "";
+        walk(n);
+        out.push(cur);
+        cur = "";
+      }
+    }
+  };
+  walk(doc.body);
+  out.push(cur);
+  return out.map(t => t.replace(/\s+/g, " ").trim().toLowerCase()).filter(Boolean);
+}
+{
+  const dom = new JSDOM("<!DOCTYPE html><header></header>", { url: "https://example.test/pr-preview/pr-1/egress.html", runScripts: "outside-only" });
+  const fetched = [];
+  dom.window.fetch = async url => {
+    const u = new URL(url);
+    fetched.push(u.pathname);
+    const path = join(DOCS, u.pathname.replace("/pr-preview/pr-1/", ""));
+    return { ok: existsSync(path), status: 404, text: async () => readFileSync(path, "utf8") };
+  };
+  dom.window.eval(readFileSync(join(DOCS, "search.js"), "utf8"));
+  const { load, search } = dom.window.SiteSearch;
+  const entries = await load();
+  const pages = readdirSync(DOCS).filter(f => f.endsWith(".html"));
+  check(pages.every(p => fetched.includes("/pr-preview/pr-1/" + p)), `search: fetched ${fetched}`);
+  check(dom.window.document.querySelector("header form[role=search] input[type=search]"), "search: no search box");
+  const top = q => search(entries, q)[0]?.h.split(":~:")[0];
+  for (const [q, want] of [
+    ["BindActorToWorker", ["control-plane.html#flow"]],
+    ["PodCertificateRequest", ["pod-certificates.html#requests", "pod-certificates.html"]],
+    ["NXDOMAIN", ["egress.html#path"]],
+    ["virtiofsd", ["worker-components.html#map", "runtime-processes.html"]],
+    ["egress pol", ["egress.html#policy"]],
+    ["About the code links", ["index.html#"]],
+  ]) check(want.includes(top(q)), `search: "${q}" ranks ${top(q)} first`);
+  check(search(entries, "qzxvbnm").length === 0, "search: nonsense query has results");
+  check(search(entries, "virtiofsd zzzz").length === 0, "search: words are not all required");
+  const blocks = Object.fromEntries(pages.map(p => [p, blockTexts(new JSDOM(readFileSync(join(DOCS, p), "utf8")).window.document)]));
+  for (const e of entries) {
+    const [, file, tab, frag] = e.h.match(/^([^#]+)(?:#([^:]*))?(?::~:text=(.*))?$/) || [];
+    check(pages.includes(file), `search: ${e.h} names no page`);
+    if (tab) check(tabIds[file]?.has(tab) || readFileSync(join(DOCS, file), "utf8").includes(`id="${tab}"`), `search: ${e.h} names no tab`);
+    // Steps, terms and rows, and headings and components with a name of two
+    // or more words, link to their text.
+    const named = ["step", "term", "row"].includes(e.k) || (["head", "comp"].includes(e.k) && e.n.split(" ").length > 1);
+    if (named) check(frag, `search: ${e.h} has no text fragment`);
+    if (!frag) continue;
+    // In a text directive, "-", "," and "&" are syntax.
+    check(!/[-,&]/.test(frag), `search: ${e.h} text fragment has an unescaped - , or &`);
+    const want = decodeURIComponent(frag).toLowerCase();
+    check(blocks[file]?.some(t => t.includes(want)), `search: ${e.h} text fragment is not inside one block of the page`);
+  }
+  dom.window.close();
+}
+
+// The search box. Fetches are served from docs/, and scrollIntoView, which
+// jsdom lacks, is a stub.
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function until(ok, ms = 5000) {
+  for (const end = Date.now() + ms; !ok() && Date.now() < end;) await wait(10);
+  return ok();
+}
+function serveDocs(window, online = () => true) {
+  window.fetch = async url => {
+    if (!online()) throw new TypeError("Failed to fetch");
+    const path = join(DOCS, new URL(url).pathname.split("/").pop());
+    return { ok: existsSync(path), status: 404, text: async () => readFileSync(path, "utf8") };
+  };
+  window.Element.prototype.scrollIntoView = () => {};
+}
+function searchBox(window) {
+  const doc = window.document, input = doc.getElementById("search-q"), form = input.form;
+  const opened = [];
+  doc.addEventListener("click", e => {
+    const a = e.target.closest?.(".search-hit");
+    if (a) { opened.push(a.getAttribute("href")); e.preventDefault(); }
+  });
+  return {
+    input, form, opened,
+    panel: form.querySelector(".search-panel"),
+    msg: form.querySelector(".search-msg"),
+    hits: () => [...form.querySelectorAll(".search-hit")],
+    active: () => input.getAttribute("aria-activedescendant"),
+    type: q => { input.value = q; input.dispatchEvent(new window.Event("input", { bubbles: true })); },
+    key: (key, el = input) => el.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
+  };
+}
+
+// Typing lists results, arrow keys move the selection, and keys typed in the
+// box don't step the page's sequence. Enter opens a result only when the open
+// panel lists results for the text in the box. Escape clears, then leaves the
+// box and returns to where / was pressed.
+{
+  const scrolls = [];
+  const { dom, doc, errors } = await load("worker-components.html", "#seq", w => {
+    serveDocs(w);
+    w.scrollTo = (x, y) => scrolls.push(y);
+  });
+  const s = searchBox(dom.window), info = doc.getElementById("stepinfo");
+  s.input.focus();
+  s.type("NXDOMAIN");
+  check(await until(() => s.hits().length), "search ui: typing lists no results");
+  check(s.hits()[0]?.getAttribute("href").startsWith("egress.html#path") && !s.panel.hidden && s.active() === "search-hit-0",
+    `search ui: "NXDOMAIN" shows ${s.hits()[0]?.getAttribute("href")}, selected ${s.active()}`);
+  s.type("lease");
+  check(await until(() => s.hits().length > 2), "search ui: \"lease\" lists fewer than 3 results");
+  s.key("ArrowDown");
+  check(s.active() === "search-hit-1", `search ui: ArrowDown selects ${s.active()}`);
+  s.key("ArrowUp");
+  s.key("ArrowUp");
+  check(s.active() === `search-hit-${s.hits().length - 1}`, `search ui: ArrowUp from the first selects ${s.active()}`);
+  const step = info.textContent;
+  s.key("ArrowRight");
+  check(info.textContent === step, `search ui: ArrowRight in the box moved the sequence to ${info.textContent}`);
+  s.key("ArrowRight", doc.body);
+  check(info.textContent !== step, "search ui: ArrowRight on the page doesn't step the sequence");
+
+  s.type("BindActorToWorker");
+  s.form.requestSubmit();
+  check(s.opened.length === 0, `search ui: Enter right after typing opened ${s.opened}`);
+  check(await until(() => s.hits()[0]?.getAttribute("href").startsWith("control-plane.html")), "search ui: Enter doesn't search now");
+  s.form.requestSubmit();
+  check(s.opened.length === 1 && s.opened[0].startsWith("control-plane.html#flow"), `search ui: Enter opened ${s.opened}`);
+  // Opening a result closes the panel. Enter shows it again.
+  s.form.requestSubmit();
+  check(s.opened.length === 1 && !s.panel.hidden, `search ui: Enter with the panel closed opened ${s.opened.slice(1)}`);
+
+  s.type("NXDOMAIN");
+  await until(() => s.hits()[0]?.getAttribute("href").startsWith("egress.html"));
+  s.type("");
+  s.form.requestSubmit();
+  check(s.opened.length === 1 && s.panel.hidden, `search ui: Enter in an empty box opened ${s.opened.slice(1)}`);
+
+  s.type("lease");
+  doc.getElementById("next").focus();
+  await wait(200);
+  check(s.panel.hidden, "search ui: the panel opened after focus left the box");
+
+  s.input.focus();
+  check(await until(() => s.hits().length && !s.panel.hidden), "search ui: focus doesn't show results");
+  s.key("Escape");
+  check(s.input.value === "" && s.panel.hidden && doc.activeElement === s.input, "search ui: first Escape doesn't clear the box");
+  s.key("Escape");
+  check(doc.activeElement !== s.input, "search ui: second Escape doesn't leave the box");
+
+  dom.window.scrollY = 700;
+  s.key("/", doc.body);
+  check(doc.activeElement === s.input, "search ui: / doesn't focus the box");
+  dom.window.scrollY = 0;
+  s.key("Escape");
+  check(scrolls.at(-1) === 700, `search ui: Escape after / scrolls to ${scrolls.at(-1)}`);
+  check(errors.length === 0, `search ui: script errors: ${errors.join("; ")}`);
+  dom.window.close();
+}
+
+// A failed load shows a short message, and the next query fetches again.
+{
+  const dom = new JSDOM("<!DOCTYPE html><header></header>", { url: "https://example.test/egress.html", runScripts: "outside-only" });
+  let online = false, calls = 0;
+  serveDocs(dom.window, () => (calls++, online));
+  dom.window.eval(readFileSync(join(DOCS, "search.js"), "utf8"));
+  await until(() => dom.window.document.getElementById("search-q"));
+  const s = searchBox(dom.window);
+  s.input.focus();
+  s.type("NXDOMAIN");
+  check(await until(() => /couldn't load/i.test(s.msg.textContent)), `search retry: offline message is "${s.msg.textContent}"`);
+  online = true;
+  const before = calls;
+  s.type("NXDOMAIN ");
+  check(await until(() => s.hits().length > 0), `search retry: no results after the network came back: "${s.msg.textContent}"`);
+  check(calls > before, "search retry: did not fetch again");
+  dom.window.close();
 }
 
 if (failures) {
