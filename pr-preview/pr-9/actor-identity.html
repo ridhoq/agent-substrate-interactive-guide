@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="search.js?v=8700db4e" defer></script>
+<title>Actor identity · Agent Substrate interactive guide</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=2bd8b418">
+</head>
+<body>
+<header>
+  <div class="crumbs"><a href="index.html">Agent Substrate interactive guide</a> / <a href="index.html#across-the-system">Across the system</a></div>
+  <h1>Actor identity</h1>
+  <p>How ate-api-server issues certificates and JWTs that name one actor, and how others check them. Components prove who they are with pod certificates instead.</p>
+  <p class="readfirst">Read first: <a href="pod-certificates.html">Pod certificates and trust bundles</a>.</p>
+</header>
+<nav id="tabs">
+  <button data-tab="credentials" class="active">Certificates and JWTs</button>
+  <button data-tab="keys">Claims, keys and trust</button>
+  <button data-tab="clients">Clients and people</button>
+</nav>
+<main>
+
+<section id="credentials" class="active">
+  <h2>Actor certificates and actor JWTs</h2>
+  <p>Many actors share one worker pod, so a pod certificate can't name an actor. ate-api-server issues two credentials that do. An <b>actor certificate</b> lets atunnel prove to the egress gateway which actor a connection comes from. An <b>actor JWT</b> lets a service outside Substrate check which actor sent a request.</p>
+  <p>Both use keys in Secrets that ate-setup creates at install. <code>actor-id-ca-pool</code> is a CA pool with an ECDSA P-256 root. <code>actor-id-jwt-pool</code> holds the JWT signing keys <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ate-setup/internal/steps/create.go#L58-L73'>cmd/ate-setup/internal/steps/create.go:58-73</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ate-setup/internal/steps/prereqs.go#L42-L51'>cmd/ate-setup/internal/steps/prereqs.go:42-51</a>. ate-api-server mounts both <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/ate-api-server.yaml#L366-L381'>manifests/ate-install/ate-api-server.yaml:366-381</a>.</p>
+  <p>Click an arrow or a step, or use Prev and Next.</p>
+  <div class="bar" id="seqbar"></div>
+  <div class="legend"><span><span class="alt-swatch"></span>an alternative outcome, off the main path</span></div>
+  <div class="seqwrap" id="seq" data-hint="Scroll the diagram sideways to see every lane."></div>
+  <div class="bar"><button class="btn" id="prev">◀ Prev</button><button class="btn" id="next">Next ▶</button><span class="muted" id="stepinfo"></span></div>
+  <div id="seqLists">
+    <section data-lanes="tun atelet api gw">
+      <h3>Actor certificate</h3>
+      <ol class="steps">
+        <li data-from="tun" data-to="tun" data-label="new P-256 key and CSR">During Run or Restore, before the workload starts, atunnel generates a P-256 key and an empty CSR.
+          <div class="extra">The key never leaves atunnel. Minting before the workload starts makes egress fail closed if minting fails. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L230-L260'>internal/atunnel/tunnel.go:230-260</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/credential.go#L72-L104'>internal/atunnel/egress/credential.go:72-104</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/credential.go#L114-L118'>internal/atunnel/egress/credential.go:114-118</a></div></li>
+        <li data-from="tun" data-to="atelet" data-label="MintActorCertificate(actor, UID, CSR)">atunnel dials atelet's WorkerSupport socket with the worker's pod certificate. It asks for a certificate for the actor's atespace, name and UID.
+          <div class="extra">atunnel first checks that the peer is atelet on the same node. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/credential.go#L135-L152'>internal/atunnel/egress/credential.go:135-152</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/ateletdial/ateletdial.go#L57-L83'>internal/ateletdial/ateletdial.go:57-83</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/proto/ateletpb/atelet.proto#L33'>internal/proto/ateletpb/atelet.proto:33</a></div></li>
+        <li data-from="atelet" data-to="api" data-label="MintWorkerActorCertificate">atelet names the Worker by the pod UID in the worker's certificate, never from the request. It calls ate-api-server's WorkerService with its own podidentity certificate.
+          <div class="extra">The socket accepts only worker pods on atelet's own node. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/workersupport.go#L40-L69'>cmd/atelet/workersupport.go:40-69</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/workersupport.go#L71-L85'>cmd/atelet/workersupport.go:71-85</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/main.go#L517-L531'>cmd/atelet/main.go:517-531</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L2699-L2711'>api/ateapi/v1/ateapi.proto:2699-2711</a></div></li>
+        <li data-from="api" data-to="api" data-label="check atelet, node, Worker, UID">ate-api-server checks that the caller presents atelet's SPIFFE ID, and reads atelet's node from its certificate. The actor must be on that node and assigned to that Worker, and its UID must match.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/ateletauth/ateletauth.go#L43-L80'>cmd/ateapi/internal/ateletauth/ateletauth.go:43-80</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/certificate.go#L43-L77'>cmd/ateapi/internal/workerservice/certificate.go:43-77</a></div></li>
+        <li data-from="api" data-to="atelet" data-label="NotFound or Aborted" data-alt><span class="tag">alternative</span> A request from another node or Worker gets <code>NotFound</code>, and so does one for a <code>SUSPENDED</code> actor. A stale UID gets <code>Aborted</code>.
+          <div class="extra">A stale UID means the actor was deleted and created again. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/certificate.go#L58-L77'>cmd/ateapi/internal/workerservice/certificate.go:58-77</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L2704-L2710'>api/ateapi/v1/ateapi.proto:2704-2710</a></div></li>
+        <li data-from="api" data-to="tun" data-label="actor certificate, through atelet">ate-api-server signs a 1-hour certificate for the CSR's key with the active CA of <code>actor-id-ca-pool</code>. It names <code>spiffe://substrate-actor.local/worker-for-actor/&lt;atespace&gt;/&lt;name&gt;</code>, and an ActorIdentity extension holds the atespace, name and UID. atelet passes it to atunnel.
+          <div class="extra">atunnel renews it with the same key at 90% of its lifetime. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/certificate.go#L79-L121'>cmd/ateapi/internal/workerservice/certificate.go:79-121</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/substratex509/substratex509.go#L31-L40'>internal/substratex509/substratex509.go:31-40</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/workersupport.go#L65-L68'>cmd/atelet/workersupport.go:65-68</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/egress/egress.go#L190-L195'>internal/atunnel/egress/egress.go:190-195</a></div></li>
+        <li data-from="tun" data-to="gw" data-label="mTLS CONNECT, actor certificate">For each outbound connection of the actor, atunnel opens a CONNECT tunnel to the egress gateway. It presents the actor certificate.
+          <div class="extra">Envoy at the gateway verifies the chain against the roots in the <code>actor-id-ca-certs</code> Secret. See <a href='egress.html'>How an actor reaches the network</a> for the checks that follow. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/atunnel/tunnel.go#L261-L267'>internal/atunnel/tunnel.go:261-267</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/atenet-egress.yaml#L116-L126'>manifests/ate-install/atenet-egress.yaml:116-126</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ate-setup/internal/steps/create.go#L117-L132'>cmd/ate-setup/internal/steps/create.go:117-132</a></div></li>
+        <li data-from="gw" data-to="tun" data-label="403: invalid actor certificate" data-alt><span class="tag">alternative</span> The gateway's ext_proc handler verifies the chain again. It reads the actor's atespace and name from the <code>worker-for-actor</code> SPIFFE ID, and refuses a certificate without one.
+          <div class="extra">It doesn't read the ActorIdentity extension, so it doesn't compare the UID. The upstream egress contract asks a gateway to check both. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/egress.go#L304-L375'>cmd/atenet/internal/router/egress/egress.go:304-375</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/internal/resources/spiffe.go#L91-L107'>internal/resources/spiffe.go:91-107</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/network-egress.md?plain=1#L77'>docs/guides/network-egress.md:77</a></div></li>
+      </ol>
+    </section>
+    <section data-lanes="actor gw api rp idp">
+      <h3>Actor JWT</h3>
+      <ol class="steps">
+        <li data-from="actor" data-to="gw" data-label="request through the tunnel">The actor sends a request that an <code>http</code> or <code>https</code> rule of its egress policy allows. The rule names a header for an actor JWT, the audiences, and a lifetime of 300 to 3600 seconds.
+          <div class="extra"><a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-credential-injection.md?plain=1#L133-L158'>docs/guides/egress-credential-injection.md:133-158</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L849-L869'>api/ateapi/v1/ateapi.proto:849-869</a></div></li>
+        <li data-from="gw" data-to="api" data-label="MintActorJwt(actor, audiences, lifetime)">The gateway calls <code>MintActorJwt</code>, unless it holds a token for this actor, audiences and lifetime with more than a third of its lifetime left.
+          <div class="extra">The gateway caches tokens by actor name. For a while, a recreated actor can get a token with its predecessor's UID. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atenet/internal/router/egress/actorjwt/actorjwt.go#L32-L94'>cmd/atenet/internal/router/egress/actorjwt/actorjwt.go:32-94</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L225-L228'>docs/guides/actor-jwts.md:225-228</a></div></li>
+        <li data-from="api" data-to="api" data-label="authz: can_mint_actor_jwt">Authorization requires <code>can_mint_actor_jwt</code> on the actor, which only the egress gateway's role grants. An editor of the atespace can't mint an actor JWT.
+          <div class="extra">The authorization model notes that an editor holding one could impersonate the actor. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/authz/model.fga#L169-L171'>cmd/ateapi/internal/authz/model.fga:169-171</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L570-L571'>cmd/ateapi/internal/controlapi/actor.go:570-571</a></div></li>
+        <li data-from="api" data-to="gw" data-label="signed JWT, expire_time">ate-api-server checks that the actor exists, and signs the claims with the active key of <code>actor-id-jwt-pool</code>. It returns the token and its expiry.
+          <div class="extra">The actor need not be running. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L573-L611'>cmd/ateapi/internal/controlapi/actor.go:573-611</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/controlapi/actor.go#L613-L616'>cmd/ateapi/internal/controlapi/actor.go:613-616</a></div></li>
+        <li data-from="gw" data-to="rp" data-label="request, header = prefix + JWT">The gateway puts the rule's prefix and the token into the header, and sends the request on.
+          <div class="extra">The actor doesn't see the token, unless the upstream echoes request headers back. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-credential-injection.md?plain=1#L135-L137'>docs/guides/egress-credential-injection.md:135-137</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L213-L218'>docs/guides/actor-jwts.md:213-218</a></div></li>
+        <li data-from="rp" data-to="idp" data-label="discovery document, then key set">The relying party fetches the discovery document from the token's issuer, by default <code>https://idp.&lt;namespace&gt;.svc</code>. Then it fetches the key set, and takes the key whose <code>kid</code> matches the token header.
+          <div class="extra">ate-idp-server publishes every key in the pool, signing or not. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L25-L32'>docs/guides/actor-jwts.md:25-32</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L118-L124'>docs/guides/actor-jwts.md:118-124</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L152-L160'>docs/guides/actor-jwts.md:152-160</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ate-idp-server/internal/server/server.go#L57-L66'>cmd/ate-idp-server/internal/server/server.go:57-66</a></div></li>
+        <li data-from="rp" data-to="rp" data-label="check signature, aud, times, sub">It checks the signature, that <code>aud</code> holds its audience, <code>exp</code> and <code>nbf</code>, and that <code>sub</code> starts with <code>actor/</code>.
+          <div class="extra">The same keys sign <code>worker-for-actor</code> tokens for Substrate components. A relying party that trusts only the actor must reject them. <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L33-L40'>docs/guides/actor-jwts.md:33-40</a></div></li>
+      </ol>
+    </section>
+  </div>
+
+  <div class="callout warn"><b>Limits to know.</b> The actor trust domain is the constant <code>substrate-actor.local</code>, with a TODO to make it per install <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/ateapi/internal/workerservice/certificate.go#L92-L93'>cmd/ateapi/internal/workerservice/certificate.go:92-93</a>. The egress gateway reads only the SPIFFE ID of an actor certificate (step 8 of Actor certificate). An actor JWT can't be revoked. It stays valid until <code>exp</code>, up to an hour, even if its actor is deleted <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L209-L212'>docs/guides/actor-jwts.md:209-212</a>.</div>
+</section>
+
+<section id="keys">
+  <h2>Actor JWT claims <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L57-L68'>docs/guides/actor-jwts.md:57-68</a></h2>
+  <div class="tablewrap"><table>
+    <tr><th>Claim</th><th>Value</th></tr>
+    <tr><td><code>iss</code></td><td>The issuer URL. It defaults to <code>https://idp.&lt;namespace&gt;.svc</code>, the in-cluster address of ate-idp-server <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L112-L124'>docs/guides/actor-jwts.md:112-124</a>.</td></tr>
+    <tr><td><code>sub</code></td><td><code>actor/&lt;atespace&gt;/&lt;name&gt;</code>. An actor deleted and created again under the same name gets the same <code>sub</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L75-L78'>docs/guides/actor-jwts.md:75-78</a>.</td></tr>
+    <tr><td><code>aud</code></td><td>The audiences the caller asked for, always a JSON array.</td></tr>
+    <tr><td><code>exp</code>, <code>nbf</code>, <code>iat</code></td><td>Expiry, not-before and issue time, in Unix seconds.</td></tr>
+    <tr><td><code>jti</code></td><td>A random token ID. The gateway reuses tokens, so it doesn't name one request <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/api/ateapi/v1/ateapi.proto#L857-L860'>api/ateapi/v1/ateapi.proto:857-860</a>.</td></tr>
+    <tr><td><code>actor.ate.dev</code></td><td>An object with <code>atespace</code>, <code>actorName</code> and <code>actorUID</code>. The UID tells a recreated actor from the old one.</td></tr>
+  </table></div>
+
+  <h2>Signing keys and the issuer</h2>
+  <ul>
+    <li>The keys are in the <code>actor-id-jwt-pool</code> Secret. One key signs at a time, and the key set publishes all of them <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L181-L182'>docs/guides/actor-jwts.md:181-182</a>.</li>
+    <li>ate-idp-server mounts the same Secret. It serves HTTPS behind the <code>idp</code> Service, with a servicedns certificate for <code>idp.&lt;namespace&gt;.svc</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/manifests/ate-install/ate-idp-server.yaml#L79-L95'>manifests/ate-install/ate-idp-server.yaml:79-95</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L164-L169'>docs/guides/actor-jwts.md:164-169</a>.</li>
+    <li>A relying party outside the cluster can't resolve that name. It needs the issuer on a public host with a WebPKI certificate, which the installer doesn't create <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L171-L177'>docs/guides/actor-jwts.md:171-177</a>.</li>
+  </ul>
+  <details><summary>How to rotate the JWT signing keys</summary><div>
+  <p>An operator runs <code>kubectl ate admin add-jwt-key</code>, then <code>activate-jwt-key</code> once relying parties have the new key. After the old key's tokens expire, <code>remove-jwt-key</code> removes it. Nothing rotates keys on a schedule <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L191-L199'>docs/guides/actor-jwts.md:191-199</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md?plain=1#L229-L231'>docs/guides/actor-jwts.md:229-231</a>.</p>
+  </div></details>
+
+  <h2>A trust bundle inside the actor</h2>
+  <p>For an <code>https</code> rule, the egress gateway ends the actor's TLS with a certificate from its own MITM CA. The actor must trust that CA <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-trust-bundle.md?plain=1#L31-L40'>docs/guides/egress-trust-bundle.md:31-40</a>. atecontroller copies the roots of the <code>egress-mitm-ca-pool</code> Secret into the ClusterTrustBundle <code>egress-mitm.ate.dev:mitm:primary-bundle</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/controllers/egressmitmtrust_controller.go#L43-L58'>cmd/atecontroller/internal/controllers/egressmitmtrust_controller.go:43-58</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atecontroller/internal/controllers/egressmitmtrust_controller.go#L115-L128'>cmd/atecontroller/internal/controllers/egressmitmtrust_controller.go:115-128</a>.</p>
+  <p>An actor isn't a pod, so atelet writes the bundle for it. The actor's template asks for a <code>systemInfo</code> volume with a <code>trustBundle</code> source. atelet resolves two names: <code>egress-mitm.ate.dev</code>, read from that CTB, and <code>system-roots.ate.dev</code>, a set of public roots <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/internal/trustbundle/trustbundle.go#L29-L73'>cmd/atelet/internal/trustbundle/trustbundle.go:29-73</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-trust-bundle.md?plain=1#L51-L87'>docs/guides/egress-trust-bundle.md:51-87</a>. atelet writes the file when the actor starts, and again when the CTB changes <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/systeminfovolume.go#L65-L66'>cmd/atelet/systeminfovolume.go:65-66</a> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/cmd/atelet/systeminfovolume.go#L340-L342'>cmd/atelet/systeminfovolume.go:340-342</a>. For the rule types, see <a href='egress.html#policy'>The egress policy</a>.</p>
+</section>
+
+<section id="clients">
+  <h2>Clients and people</h2>
+  <p>Every call to ate-api-server carries a credential. It is a client certificate that chains to the podidentity trust bundle, or a bearer JWT from an issuer that ate-api-server trusts. The principal is the certificate's SPIFFE ID, or the token's <code>sub</code> <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md?plain=1#L11-L23'>docs/guides/authentication.md:11-23</a>.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Caller</th><th>Credential</th></tr>
+    <tr><td>A person running <code>kubectl ate</code></td><td>A token for their own ServiceAccount, or one from your identity provider</td></tr>
+    <tr><td>A pod in the Substrate cluster</td><td>A projected ServiceAccount token, or a podidentity certificate</td></tr>
+    <tr><td>A pod in another cluster</td><td>A projected ServiceAccount token from that cluster</td></tr>
+    <tr><td>A CI job</td><td>The CI system's OIDC token</td></tr>
+  </table></div>
+  <p class="muted">From <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md?plain=1#L28-L35'>docs/guides/authentication.md:28-35</a>.</p>
+  <p>A principal doesn't record its issuer. A trusted issuer that puts another principal's ID in <code>sub</code> acts as that principal <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md?plain=1#L376-L378'>docs/guides/authentication.md:376-378</a>.</p>
+
+  <h3>Flows that don't call ate-api-server <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/security/identity.md?plain=1#L20-L26'>docs/security/identity.md:20-26</a></h3>
+  <div class="tablewrap"><table>
+    <tr><th>Flow</th><th>Credential</th></tr>
+    <tr><td>User to actor</td><td>The user's SSO token, which stays in your app. Your frontend calls atenet-router over mTLS.</td></tr>
+    <tr><td>Actor to actor</td><td>An actor JWT, injected at egress</td></tr>
+    <tr><td>Actor to cloud</td><td>An actor JWT, exchanged at the cloud's token service</td></tr>
+    <tr><td>Actor to SaaS</td><td>An OAuth access token, injected at egress</td></tr>
+  </table></div>
+  <ul>
+    <li>atenet-router accepts a client only if its SPIFFE ID is in <code>ingressAllowedSPIFFEIDs</code>. Any listed client can reach any actor <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/operator-install.md?plain=1#L393-L404'>docs/guides/operator-install.md:393-404</a>.</li>
+    <li>Actors can't reach each other directly. Actor A calls actor B through the egress gateway, which injects A's JWT, and your frontend authorizes the call <a class='cite' href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/security/identity.md?plain=1#L52-L62'>docs/security/identity.md:52-62</a>.</li>
+  </ul>
+  <p>Upstream guides: <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/security/identity.md'>Identity overview</a>, <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authentication.md'>Authentication</a>, <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/authorization.md'>Authorization</a>, <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwts.md'>Actor JWTs</a>, <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/actor-jwt-federation.md'>Actor JWT federation</a>, <a href='https://github.com/agent-substrate/substrate/blob/dee4d2c28529709f9de00ec98f00891c6e652df4/docs/guides/egress-trust-bundle.md'>MITM trust bundle</a>.</p>
+</section>
+
+</main>
+<footer>
+  <p>This is an unofficial guide. It is not Agent Substrate project documentation. See the <a href="https://github.com/agent-substrate/substrate">Substrate repository</a> and the <a href="https://ate.dev/docs/">Substrate docs</a>.</p>
+  <p>Verified against <a href="https://github.com/agent-substrate/substrate/commit/dee4d2c28529709f9de00ec98f00891c6e652df4"><code>dee4d2c</code></a> (2026-12-01). Code links are pinned to that commit. Licensed under Apache-2.0.</p>
+</footer>
+<script src="site.js?v=f70b0b79"></script>
+<script>
+setupSequenceSet({
+  lists: document.getElementById("seqLists"),
+  bar: document.getElementById("seqbar"),
+  diagram: document.getElementById("seq"),
+  lanes: {
+    actor: { id: "actor", label: "actor", sub: "in its sandbox" },
+    tun: { id: "tun", label: "atunnel", sub: "in the worker pod" },
+    atelet: { id: "atelet", label: "atelet", sub: "on the node" },
+    api: { id: "api", label: "ate-api-server", sub: "control plane" },
+    gw: { id: "gw", label: "egress gateway", sub: "atenet-egress" },
+    rp: { id: "rp", label: "relying party", sub: "outside Substrate" },
+    idp: { id: "idp", label: "ate-idp-server", sub: "issuer" },
+  },
+  title: name => `Sequence of messages for an ${name.replace("Actor", "actor")}`,
+  prev: document.getElementById("prev"),
+  next: document.getElementById("next"),
+  info: document.getElementById("stepinfo"),
+  gap: 190,
+});
+setupTabs();
+</script>
+</body>
+</html>
