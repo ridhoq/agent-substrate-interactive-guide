@@ -362,8 +362,31 @@ for (const [page, ids] of Object.entries(tabIds)) {
 
 // Search: search.js finds the pages through llms.txt, served here from a
 // subpath as on a pull request preview, and indexes them. Known queries rank
-// the expected page and tab first, and every result links to a page and tab,
-// with a text fragment found in that page's text.
+// the expected page and tab first, and every result links to a page and tab.
+// A text fragment must lie inside one block of that page's text, since a
+// browser can't match one across blocks.
+const BLOCK = "address, article, aside, blockquote, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, li, main, nav, ol, p, pre, section, summary, table, tr, td, th, ul, svg, .cite, .extra, .why, .where";
+function blockTexts(doc) {
+  const out = [];
+  let cur = "";
+  const walk = node => {
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) cur += n.data;
+      else if (n.nodeType !== 1 || n.matches("script, style, template")) continue;
+      else if (!n.matches(BLOCK)) walk(n);
+      else {
+        out.push(cur);
+        cur = "";
+        walk(n);
+        out.push(cur);
+        cur = "";
+      }
+    }
+  };
+  walk(doc.body);
+  out.push(cur);
+  return out.map(t => t.replace(/\s+/g, " ").trim().toLowerCase()).filter(Boolean);
+}
 {
   const dom = new JSDOM("<!DOCTYPE html><header></header>", { url: "https://example.test/pr-preview/pr-1/egress.html", runScripts: "outside-only" });
   const fetched = [];
@@ -390,12 +413,20 @@ for (const [page, ids] of Object.entries(tabIds)) {
   ]) check(want.includes(top(q)), `search: "${q}" ranks ${top(q)} first`);
   check(search(entries, "qzxvbnm").length === 0, "search: nonsense query has results");
   check(search(entries, "virtiofsd zzzz").length === 0, "search: words are not all required");
-  const text = Object.fromEntries(pages.map(p => [p, new JSDOM(readFileSync(join(DOCS, p), "utf8")).window.document.body.textContent.replace(/\s+/g, " ").toLowerCase()]));
+  const blocks = Object.fromEntries(pages.map(p => [p, blockTexts(new JSDOM(readFileSync(join(DOCS, p), "utf8")).window.document)]));
   for (const e of entries) {
     const [, file, tab, frag] = e.h.match(/^([^#]+)(?:#([^:]*))?(?::~:text=(.*))?$/) || [];
     check(pages.includes(file), `search: ${e.h} names no page`);
     if (tab) check(tabIds[file]?.has(tab) || readFileSync(join(DOCS, file), "utf8").includes(`id="${tab}"`), `search: ${e.h} names no tab`);
-    if (frag) check(text[file]?.includes(decodeURIComponent(frag).toLowerCase()), `search: ${e.h} text fragment is not in the page`);
+    // Steps, terms and rows, and headings and components with a name of two
+    // or more words, link to their text.
+    const named = ["step", "term", "row"].includes(e.k) || (["head", "comp"].includes(e.k) && e.n.split(" ").length > 1);
+    if (named) check(frag, `search: ${e.h} has no text fragment`);
+    if (!frag) continue;
+    // In a text directive, "-", "," and "&" are syntax.
+    check(!/[-,&]/.test(frag), `search: ${e.h} text fragment has an unescaped - , or &`);
+    const want = decodeURIComponent(frag).toLowerCase();
+    check(blocks[file]?.some(t => t.includes(want)), `search: ${e.h} text fragment is not inside one block of the page`);
   }
   dom.window.close();
 }
