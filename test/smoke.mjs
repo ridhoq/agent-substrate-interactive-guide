@@ -399,6 +399,58 @@ for (const [page, ids] of Object.entries(tabIds)) {
   dom.window.close();
 }
 
+// The search box. Fetches are served from docs/, and scrollIntoView, which
+// jsdom lacks, is a stub.
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function until(ok, ms = 5000) {
+  for (const end = Date.now() + ms; !ok() && Date.now() < end;) await wait(10);
+  return ok();
+}
+function serveDocs(window, online = () => true) {
+  window.fetch = async url => {
+    if (!online()) throw new TypeError("Failed to fetch");
+    const path = join(DOCS, new URL(url).pathname.split("/").pop());
+    return { ok: existsSync(path), status: 404, text: async () => readFileSync(path, "utf8") };
+  };
+  window.Element.prototype.scrollIntoView = () => {};
+}
+function searchBox(window) {
+  const doc = window.document, input = doc.getElementById("search-q"), form = input.form;
+  const opened = [];
+  doc.addEventListener("click", e => {
+    const a = e.target.closest?.(".search-hit");
+    if (a) { opened.push(a.getAttribute("href")); e.preventDefault(); }
+  });
+  return {
+    input, form, opened,
+    panel: form.querySelector(".search-panel"),
+    msg: form.querySelector(".search-msg"),
+    hits: () => [...form.querySelectorAll(".search-hit")],
+    active: () => input.getAttribute("aria-activedescendant"),
+    type: q => { input.value = q; input.dispatchEvent(new window.Event("input", { bubbles: true })); },
+    key: (key, el = input) => el.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
+  };
+}
+
+// A failed load shows a short message, and the next query fetches again.
+{
+  const dom = new JSDOM("<!DOCTYPE html><header></header>", { url: "https://example.test/egress.html", runScripts: "outside-only" });
+  let online = false, calls = 0;
+  serveDocs(dom.window, () => (calls++, online));
+  dom.window.eval(readFileSync(join(DOCS, "search.js"), "utf8"));
+  await until(() => dom.window.document.getElementById("search-q"));
+  const s = searchBox(dom.window);
+  s.input.focus();
+  s.type("NXDOMAIN");
+  check(await until(() => /couldn't load/i.test(s.msg.textContent)), `search retry: offline message is "${s.msg.textContent}"`);
+  online = true;
+  const before = calls;
+  s.type("NXDOMAIN ");
+  check(await until(() => s.hits().length > 0), `search retry: no results after the network came back: "${s.msg.textContent}"`);
+  check(calls > before, "search retry: did not fetch again");
+  dom.window.close();
+}
+
 if (failures) {
   console.error(`${failures} check(s) failed`);
   process.exit(1);

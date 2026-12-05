@@ -1,6 +1,6 @@
 // Search for the guide. Adds a search box to each page's header. On first use
 // it reads the page list from llms.txt, fetches and parses each page, and keeps
-// the entries for the session. There is no index file to build.
+// the entries while the page is open. There is no index file to build.
 (function () {
   // Elements that become entries, and the ones whose text already belongs to
   // an entry for the element around them.
@@ -11,7 +11,6 @@
   // Score for a word found in an entry's name, by kind. Prose scores 2 and a
   // code path 1.
   const NAME = { title: 10, tab: 8, head: 7, comp: 7, term: 6, step: 4, row: 3, body: 3 };
-  const VERSION = (document.currentScript?.src || "").split("?v=")[1] || "";
   const clean = s => s.replace(/\s+/g, " ").trim();
 
   // The text of el without its code links.
@@ -136,18 +135,14 @@
     return (await Promise.all(files.map(async f => parse(parser.parseFromString(await get(f), "text/html"), f)))).flat();
   }
 
+  // A failed load is dropped, so the next query fetches again.
   let index;
   function getIndex() {
-    if (index) return index;
-    const key = "guide-search " + VERSION + " " + new URL(".", location.href).pathname;
-    try {
-      const saved = sessionStorage.getItem(key);
-      if (saved) return (index = Promise.resolve(JSON.parse(saved)));
-    } catch (e) { /* storage may be off; fetch instead */ }
-    return (index = load().then(entries => {
-      try { sessionStorage.setItem(key, JSON.stringify(entries)); } catch (e) { /* full or off */ }
-      return entries;
-    }));
+    if (!index) {
+      const p = index = load();
+      p.catch(() => { if (index === p) index = null; });
+    }
+    return index;
   }
 
   function ui() {
@@ -182,7 +177,9 @@
         ready = true;
       } catch (e) {
         list.replaceChildren();
-        msg.textContent = "Search needs the site served over HTTP, such as the GitHub Pages site or python3 -m http.server --directory docs.";
+        msg.textContent = location.protocol === "file:"
+          ? "Search needs the site served over HTTP, such as the GitHub Pages site or python3 -m http.server --directory docs."
+          : "Couldn't load the pages. Try again.";
         return;
       }
       if (input.value !== q) return;

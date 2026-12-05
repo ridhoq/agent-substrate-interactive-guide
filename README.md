@@ -20,7 +20,7 @@ Then open the address it prints. Opening `docs/index.html` directly from disk al
 
 ## Search
 
-Each page has a search box in its header. `docs/search.js` adds it, so pages read as text, or without JavaScript, have no search UI. There is no index file. On first use the script reads the page list from `docs/llms.txt`, fetches each page, and indexes its titles, tabs, headings, steps, components, glossary terms, captions and table rows. It keeps the index for the browser session. Results link to the page and tab, with a text fragment that scrolls to the match. Browsers block these fetches from `file://`, so search needs the site served over HTTP.
+Each page has a search box in its header. `docs/search.js` adds it, so pages read as text, or without JavaScript, have no search UI. There is no index file. On first use the script reads the page list from `docs/llms.txt`, fetches each page, and indexes its titles, tabs, headings, steps, components, glossary terms, captions and table rows. It keeps the index while the page is open, and builds it again on the next page from the browser's HTTP cache. If a fetch fails, the next query tries again. Results link to the page and tab, with a text fragment that scrolls to the match. Browsers block these fetches from `file://`, so search needs the site served over HTTP.
 
 ## Page content
 
@@ -32,7 +32,7 @@ Pages have no numbers. To add a page, put its card under one group on `index.htm
 
 ## Test
 
-`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve, code links are pinned, and line links highlight their lines. It also reads each page without running scripts and checks that its content is in the HTML, and that `docs/llms.txt` links every page. It checks that no title, breadcrumb or index card carries a page number, that each page is in exactly one group on the index page and its breadcrumb names that group, and that every "Read first" link resolves. It runs the search index over the pages and checks that known queries rank the right page and tab first, and that every result links to a real page and tab.
+`test/smoke.mjs` loads every page in jsdom. It fails on script errors, clicks every tab, step and component, and checks that internal links resolve, code links are pinned, and line links highlight their lines. It also reads each page without running scripts and checks that its content is in the HTML, and that `docs/llms.txt` links every page. It checks that no title, breadcrumb or index card carries a page number, that each page is in exactly one group on the index page and its breadcrumb names that group, and that every "Read first" link resolves. It runs the search index over the pages and checks that known queries rank the right page and tab first, and that every result links to a real page and tab. It also checks that search recovers after a failed fetch.
 
 Pages link `style.css`, `site.js` and `search.js` with a `?v=` content hash, so browsers that cached an old copy fetch the new one. After you change any of them, run `npm run bump` to update the hash on every page. `npm test` fails if a hash is stale, and the Test workflow runs it on every pull request.
 
