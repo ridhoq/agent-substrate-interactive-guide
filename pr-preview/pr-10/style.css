@@ -133,30 +133,31 @@ svg.seq .head { fill: #7d8fa3; } svg.seq .head-alt { fill: var(--open); } svg.se
   [data-hint]::before { content: attr(data-hint); display: block; position: sticky; left: 0; font-size: 12.5px; color: var(--muted); margin: 0 0 4px; }
 }
 
-/* Sequence step-through layout (setupSequenceLayout in site.js). Below the
-   breakpoint the diagram and list stack, and a dock with Prev/Next and a copy
-   of the current step sticks to the bottom of the screen while the diagram
-   is in view. From 1200px the list sits beside the diagram, which is sticky
-   under the tab bar and shrinks to fit the screen's height (--seq-room), so
-   only the page scrolls. A diagram too tall for that gets .tall and stacks. */
+/* Sequence step-through layout (setupSequenceLayout in site.js). Stacked,
+   a dock with Prev/Next and a copy of the current step sticks to the bottom
+   of the screen while the diagram is in view, and the copy hides once the
+   list is on screen (.listin). When the diagram fits beside the list, the
+   script adds .side: the diagram is sticky under the tab bar and shrinks to
+   fit the screen's height (--seq-room), so only the page scrolls. SEQ_LIST
+   and SEQ_COL_GAP in site.js match the grid columns and gap here. */
 .seqdock { position: sticky; bottom: 0; z-index: 4; background: var(--bg); border-top: 1px solid var(--line); padding: 8px 0; margin-bottom: 12px; }
 .seqdock .bar { margin-bottom: 8px; }
 .stepnow { border: 1px solid var(--hl); background: #2a2718; border-radius: 6px; padding: 8px 10px; max-height: 30vh; overflow-y: auto; }
 .stepnow > .num { color: var(--muted); margin-right: 6px; }
+.seqcols.listin .stepnow { display: none; }
+.seqcols.listin .seqdock .bar { margin-bottom: 0; }
 .seqside .steps li { scroll-margin: calc(var(--nav-h, 52px) + 8px) 0 8px; }
 @media (max-width: 600px) {
   .stepnow { font-size: 13px; padding: 6px 8px; }
 }
-@media (min-width: 1200px) {
-  .seqcols:not(.tall) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 440px); gap: 20px; align-items: start; margin-bottom: 12px; }
-  .seqcols:not(.tall) .seqfig { position: sticky; top: var(--nav-h, 52px); padding-top: 4px; }
-  .seqcols:not(.tall) .seqwrap { max-width: none; margin-bottom: 4px; overflow-y: hidden; }
-  .seqcols:not(.tall) svg.seq { max-height: var(--seq-room); }
-  .seqcols:not(.tall) .seqdock { padding: 6px 0; margin: 0; }
-  .seqcols:not(.tall) .seqdock .bar { margin-bottom: 0; }
-  .seqcols:not(.tall) .stepnow { display: none; }
-  .seqcols:not(.tall) .seqside { padding-top: 4px; }
-}
+.seqcols.side { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 440px); gap: 20px; align-items: start; margin-bottom: 12px; }
+.seqcols.side .seqfig { position: sticky; top: var(--nav-h, 52px); padding-top: 4px; }
+.seqcols.side .seqwrap { max-width: none; margin-bottom: 4px; overflow-y: hidden; }
+.seqcols.side svg.seq { max-height: var(--seq-room); min-width: 0 !important; }
+.seqcols.side .seqdock { padding: 6px 0; margin: 0; }
+.seqcols.side .seqdock .bar { margin-bottom: 0; }
+.seqcols.side .stepnow { display: none; }
+.seqcols.side .seqside { padding-top: 4px; }
 
 /* static diagrams (inline SVG with class "fig") */
 figure { margin: 8px 0 14px; max-width: 1000px; }
