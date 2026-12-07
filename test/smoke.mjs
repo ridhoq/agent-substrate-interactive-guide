@@ -445,25 +445,40 @@ function stubLayout(win, size) {
   dom.window.close();
 }
 
-// Side by side, the diagram shrinks to the screen's height. A screen too short
-// to show it at SEQ_MIN_SCALE stacks the layout instead. request-path has 11
-// steps, a 538px diagram, so at 0.8 it needs 431px. jsdom has no layout, so the legend and bar take
-// only their 44px of margins.
+// The diagram sits beside the list only if it keeps SEQ_MIN_SCALE (0.8) of
+// its size. request-path has 6 lanes, at least 760px wide, so its column
+// needs 608px; the list takes 380px and the gap 20px. It has 11 steps: 406px
+// tall at SEQ_MIN_ROW, so at 0.8 it needs 325px. jsdom has no layout, so the
+// legend and bar take only their 44px of margins. Beside the list, the rows
+// close up to fit before the diagram shrinks.
 {
-  let height = 800;
+  const screen = { width: 1010, height: 800 };
   const { dom, doc, errors } = await load("request-path.html", "", win => {
-    Object.defineProperty(win, "innerHeight", { get: () => height });
+    Object.defineProperty(win, "innerWidth", { get: () => screen.width });
+    Object.defineProperty(win, "innerHeight", { get: () => screen.height });
+    const base = Object.getOwnPropertyDescriptor(win.Element.prototype, "clientWidth");
+    Object.defineProperty(win.HTMLElement.prototype, "clientWidth", {
+      get() { return this.classList.contains("seqcols") ? screen.width : base.get.call(this); },
+    });
   });
   const cols = doc.querySelector(".seqcols");
-  const state = () => `${cols.classList.contains("tall") ? "stacked" : "side by side"} with --seq-room ${cols.style.getPropertyValue("--seq-room")}`;
-  check(!cols.classList.contains("tall") && cols.style.getPropertyValue("--seq-room") === "756px", `height: an 800px screen is ${state()}, want side by side with 756px`);
-  height = 470;
-  dom.window.dispatchEvent(new dom.window.Event("resize"));
-  check(cols.classList.contains("tall"), `height: a 470px screen is ${state()}, want stacked`);
-  height = 480;
-  dom.window.dispatchEvent(new dom.window.Event("resize"));
-  check(!cols.classList.contains("tall"), `height: a 480px screen is ${state()}, want side by side`);
-  check(errors.length === 0, `height: script errors: ${errors.join("; ")}`);
+  const resize = (width, height) => {
+    Object.assign(screen, { width, height });
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  };
+  const state = () => `${cols.classList.contains("side") ? "side by side" : "stacked"}, ${doc.querySelector("#seq svg").getAttribute("viewBox")}`;
+  const check2 = (side, height, label) => check(cols.classList.contains("side") === side && +doc.querySelector("#seq svg").getAttribute("viewBox").split(" ")[3] === height,
+    `layout: ${label} is ${state()}, want ${side ? "side by side" : "stacked"} and ${height} tall`);
+  check2(true, 538, "a 1010x800 screen");
+  resize(1010, 500);
+  check2(true, 450, "a 1010x500 screen");
+  resize(1010, 369);
+  check2(true, 406, "a 1010x369 screen");
+  resize(1010, 368);
+  check2(false, 538, "a 1010x368 screen");
+  resize(1000, 800);
+  check2(false, 538, "a 1000x800 screen");
+  check(errors.length === 0, `layout: script errors: ${errors.join("; ")}`);
   dom.window.close();
 }
 

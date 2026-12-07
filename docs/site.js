@@ -61,11 +61,11 @@ function setupSequenceList({ list, diagram, lanes, title, prev, next, info }) {
   const items = [...list.children];
   const msgs = readMessages(items);
   list.classList.add("live");
-  const layout = setupSequenceLayout({ diagram, prev, list, rows: msgs.length });
+  const layout = setupSequenceLayout({ diagram, prev, list, rows: msgs.length, lanes: lanes.length });
   const stepper = setupStepper({
     count: () => items.length, prev, next, info,
     render(i, go) {
-      drawSequence(diagram, { lanes, msgs, cur: i, pick: go, title, fit: layout.fit() });
+      drawSequence(diagram, { lanes, msgs, cur: i, pick: go, title, fit: layout.fit(), row: layout.row() });
       items.forEach((li, k) => li.classList.toggle("cur", k === i));
       layout.show(items[i], i);
     },
@@ -77,15 +77,16 @@ function setupSequenceList({ list, diagram, lanes, title, prev, next, info }) {
 }
 
 // Lays out a sequence step-through. The script moves the diagram, its legend
-// and its Prev/Next bar into one column and the step list into another. On a
-// wide screen the columns sit side by side and the diagram column is sticky;
-// on a narrow one they stack, and a panel under the diagram shows a copy of
-// the current step. style.css (.seqcols) holds the breakpoint.
-// Side by side, the diagram shrinks to fit the screen's height, so only the
-// page scrolls. A diagram of rows messages that would shrink below
-// SEQ_MIN_SCALE stacks instead, with the .tall class.
-const SEQ_MIN_SCALE = 0.8;
-function setupSequenceLayout({ diagram, prev, list, rows }) {
+// and its Prev/Next bar into one column and the step list into another. When
+// the diagram fits beside the list, the columns sit side by side (.side) and
+// the diagram column is sticky. Otherwise they stack, and a panel under the
+// diagram shows a copy of the current step until the list comes on screen.
+// Side by side, the diagram's rows close up from SEQ_ROW to SEQ_MIN_ROW, and
+// then it shrinks, to fit the screen's height, so only the page scrolls. It
+// sits beside the list only if that leaves its text at SEQ_MIN_SCALE or more.
+// rows and lanes are the most any of its sequences has.
+const SEQ_MIN_SCALE = 0.8, SEQ_MIN_ROW = 30, SEQ_LIST = [380, 0.3, 440], SEQ_COL_GAP = 20;
+function setupSequenceLayout({ diagram, prev, list, rows, lanes }) {
   const el = (cls, tag = "div") => Object.assign(document.createElement(tag), { className: cls });
   const cols = el("seqcols"), fig = el("seqfig"), dock = el("seqdock"), now = el("stepnow"), side = el("seqside");
   now.setAttribute("aria-live", "polite");
@@ -98,17 +99,35 @@ function setupSequenceLayout({ diagram, prev, list, rows }) {
 
   const nav = document.querySelector("nav"), bar = prev.closest(".bar");
   const navHeight = () => document.documentElement.style.setProperty("--nav-h", (nav ? nav.offsetHeight : 0) + "px");
-  // The height the diagram has beside the list: the screen below the tab bar,
-  // less the legend, the Prev/Next bar and their margins.
-  function fitHeight() {
+  let row = SEQ_ROW, draw = null;
+  // Chooses the layout and the row height. The diagram column is what the
+  // list leaves; its height is the screen below the tab bar, less the
+  // legend, the Prev/Next bar and their margins. Returns whether the row
+  // height changed.
+  function choose() {
+    const [min, part, max] = SEQ_LIST;
+    const width = cols.clientWidth - SEQ_COL_GAP - Math.min(Math.max(min, innerWidth * part), max);
     const room = innerHeight - (nav ? nav.offsetHeight : 0) - (legend ? legend.offsetHeight + 12 : 0) - bar.offsetHeight - 32;
+    const fits = width >= (SEQ_SIDE * 2 + MIN_GAP * (lanes - 1)) * SEQ_MIN_SCALE && room >= seqHeight(rows, SEQ_MIN_ROW) * SEQ_MIN_SCALE;
+    cols.classList.toggle("side", fits);
     cols.style.setProperty("--seq-room", Math.max(room, 0) + "px");
-    cols.classList.toggle("tall", room < seqHeight(rows) * SEQ_MIN_SCALE);
+    const was = row;
+    row = fits ? Math.max(SEQ_MIN_ROW, Math.min(SEQ_ROW, Math.floor((room - seqHeight(rows, 0)) / rows))) : SEQ_ROW;
+    return row !== was;
+  }
+  // Stacked, the panel is hidden once the list is on screen. It then sits
+  // just above the list, so the list moves up into its place.
+  function listInView() {
+    cols.classList.toggle("listin", !wide() && side.getBoundingClientRect().top < innerHeight);
   }
   navHeight();
-  window.addEventListener("resize", () => { navHeight(); fitHeight(); });
-  // The panel is hidden when the list sits beside the diagram.
-  const wide = () => getComputedStyle(now).display === "none";
+  window.addEventListener("resize", () => {
+    navHeight();
+    if (choose() && draw) draw();
+    listInView();
+  });
+  window.addEventListener("scroll", listInView, { passive: true });
+  const wide = () => cols.classList.contains("side");
   const smooth = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   let shown = null, fromList = null;
   // A click in the list notes where the clicked step was. On a narrow screen
@@ -166,9 +185,12 @@ function setupSequenceLayout({ diagram, prev, list, rows }) {
     // The width the diagram has. A hidden tab has none yet; it is drawn
     // again when it is shown.
     fit() {
-      fitHeight();
+      choose();
+      listInView();
       return diagram.clientWidth || undefined;
     },
+    // The row height for the diagram.
+    row: () => row,
     show(li, k) {
       // A redraw of the same step, as on a resize, keeps the panel, so a
       // focused link in it keeps focus.
@@ -184,13 +206,14 @@ function setupSequenceLayout({ diagram, prev, list, rows }) {
     },
     // Draws again when the diagram column changes width, as when the window
     // is resized or a hidden tab is shown.
-    onResize(draw) {
+    onResize(redraw) {
+      draw = redraw;
       if (!window.ResizeObserver) return;
       let width = fig.offsetWidth;
       new ResizeObserver(() => {
         if (fig.offsetWidth === width) return;
         width = fig.offsetWidth;
-        draw();
+        redraw();
       }).observe(fig);
     },
   };
@@ -205,7 +228,7 @@ function setupSequenceLayout({ diagram, prev, list, rows }) {
 // that a label runs out of the diagram or a lane name out of its box. Its
 // text then shrinks to no less than 90%; past that it scrolls sideways.
 const SEQ_SIDE = 80, SEQ_TOP = 66, SEQ_ROW = 42, MIN_GAP = 120, fittedGaps = new WeakMap();
-const seqHeight = rows => SEQ_TOP + SEQ_ROW * rows + 10;
+const seqHeight = (rows, row = SEQ_ROW) => SEQ_TOP + row * rows + 10;
 function drawSequence(el, opts) {
   const { lanes, msgs, gap = 150, fit } = opts;
   if (!fit) return renderSequence(el, opts);
@@ -234,15 +257,15 @@ function labelsFit(svg) {
   return ok;
 }
 
-function renderSequence(el, { lanes, msgs, cur, pick, title, gap = 150, minWidth = 760, fit }) {
-  const side = SEQ_SIDE, top = SEQ_TOP, row = SEQ_ROW, boxW = Math.min(gap - 10, 150);
+function renderSequence(el, { lanes, msgs, cur, pick, title, gap = 150, minWidth = 760, fit, row = SEQ_ROW }) {
+  const side = SEQ_SIDE, top = SEQ_TOP, boxW = Math.min(gap - 10, 150);
   // Marker IDs are per diagram: a page can have one diagram on each of two
   // tabs, and a marker inside a hidden tab doesn't render.
   const mark = "seq-" + el.id + "-";
   const x = {};
   lanes.forEach((l, i) => { x[l.id] = side + i * gap; });
   const W = side * 2 + gap * (lanes.length - 1);
-  const H = seqHeight(msgs.length);
+  const H = seqHeight(msgs.length, row);
   if (fit) minWidth = Math.round(W * 0.9);
   const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
   let s = `<svg class="seq" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" style="min-width:${minWidth}px; max-width:${Math.round(W * 1.1)}px" role="img" aria-label="${esc(title || "Sequence diagram")}">
@@ -260,14 +283,14 @@ function renderSequence(el, { lanes, msgs, cur, pick, title, gap = 150, minWidth
     const head = k === cur ? "head-cur" : m.alt ? "head-alt" : "head";
     if (x1 === x2) {
       s += `<g class="${cls}" data-k="${k}">
-        <rect class="hit" x="${x1 - 8}" y="${y - 26}" width="${gap - 16}" height="${row}"/>
+        <rect class="hit" x="${x1 - 8}" y="${y + 16 - row}" width="${gap - 16}" height="${row}"/>
         <path d="M${x1 + 3},${y - 12} h28 v14 h-25" fill="none" marker-end="url(#${mark}${head})"/>
         <text class="self" x="${x1 + 38}" y="${y - 1}"><tspan class="num">${k + 1}</tspan> ${esc(m.label)}</text>
       </g>`;
       return;
     }
     s += `<g class="${cls}" data-k="${k}">
-      <rect class="hit" x="${Math.min(x1, x2) - 8}" y="${y - 26}" width="${Math.abs(x2 - x1) + 16}" height="${row}"/>
+      <rect class="hit" x="${Math.min(x1, x2) - 8}" y="${y + 16 - row}" width="${Math.abs(x2 - x1) + 16}" height="${row}"/>
       <line x1="${x1 + 3 * dir}" y1="${y}" x2="${x2 - 3 * dir}" y2="${y}" marker-end="url(#${mark}${head})"/>
       <text x="${(x1 + x2) / 2}" y="${y - 7}"><tspan class="num">${k + 1}</tspan> ${esc(m.label)}</text>
     </g>`;
@@ -331,12 +354,12 @@ function setupSequenceSet({ lists, bar, diagram, lanes, prev, next, info, title,
   let seq = seqs[0];
   // The layout is chosen for the longest sequence, so it doesn't change
   // when the reader switches sequence.
-  const layout = setupSequenceLayout({ diagram, prev, list: lists, rows: Math.max(...seqs.map(q => q.msgs.length)) });
+  const layout = setupSequenceLayout({ diagram, prev, list: lists, rows: Math.max(...seqs.map(q => q.msgs.length)), lanes: Math.max(...seqs.map(q => q.lanes.length)) });
   const stepper = setupStepper({
     count: () => seq.items.length, prev, next, info, label: () => seq.name,
     render(i, go) {
       seqs.forEach(q => { q.sec.hidden = q !== seq; });
-      drawSequence(diagram, { lanes: seq.lanes, msgs: seq.msgs, cur: i, pick: go, title: title(seq.name), gap, minWidth, fit: layout.fit() });
+      drawSequence(diagram, { lanes: seq.lanes, msgs: seq.msgs, cur: i, pick: go, title: title(seq.name), gap, minWidth, fit: layout.fit(), row: layout.row() });
       seqs.forEach(q => q.items.forEach((li, k) => li.classList.toggle("cur", q === seq && k === i)));
       layout.show(seq.items[i], i);
     },
